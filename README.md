@@ -5,7 +5,16 @@ the robotron A5120.16 with the EM1024 board, which has a custom paged MMU
 (4 KB pages, separate instruction and data spaces, up to 4 MB of memory).
 
 **Status:** nothing runs yet.  The tree holds the unmodified sources of 2.11BSD
-patch level 500 (PDP-11); no code has been ported so far.
+patch level 500 (PDP-11); no code has been ported so far.  Next is milestone M0,
+a compiler probe on the host.
+
+## Goal
+
+A multi-user 2.11BSD, as close to the original as the hardware allows, first in
+the emulator and later on the real machine.  It needs the EM1024 board and a
+GIDE hard disk.  Networking comes last.
+
+The way there, with milestones and risks: [doc/plan.md](doc/plan.md).
 
 ## Branches
 
@@ -32,12 +41,17 @@ How the sources were imported, and what was left out:
 * PDP-11 code stays in place; Z8001 code goes next to it (`usr/src/sys/z8001`
   beside `usr/src/sys/pdp`).  Shared files are changed as little as possible,
   so that later patch levels still merge.
-* The compiler back end, assembler, linker and the board support are to come
-  from the MUTOS 8000 project of the same author.
+* Every change comes with a test.
+
+## Related projects
+
+* MUTOS 8000 / MUTOS-plus (mutos8k): UNIX V7 for the same machine; source of the
+  compiler back end, assembler, linker and board support
+* a5120emu: emulator of the A5120.16 with the EM1024, debugger and DiskTool
 
 ## Licence
 
-2.11BSD is copyright of the Regents of the University of California and, for
-the code that goes back to UNIX V7, falls under the Caldera licence of 2002.
-Many files carry notices of their own, which apply to them.  A licence for the
-new code of this project has not been chosen yet.
+New code of this project: BSD 3-Clause, see [LICENSE](LICENSE).  The imported
+2.11BSD sources keep their own terms: they are copyright of the Regents of the
+University of California and others, and code that goes back to UNIX V7 falls
+under the Caldera licence of 2002.

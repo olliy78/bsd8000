@@ -78,7 +78,11 @@ char	*argv[];
 	 * pulls in the floating-point part of printf.
 	 */
 #ifdef z8001
-
+	/*
+	 * The string file starts with a label, which the assembler
+	 * does not take directly behind external declarations.
+	 */
+	printf("I\n");
 #else
 	if (nfloat)
 		printf(".globl	fltused\n");

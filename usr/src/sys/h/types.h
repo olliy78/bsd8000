@@ -34,6 +34,12 @@ typedef	struct	label_t	{
 	int	val[8];			/* regs 2-7, __ovno and super SP */
 } label_t;
 #endif
+#ifdef z8001
+typedef	struct	_physadr { short r[1]; } *physadr;
+typedef	struct	label_t	{
+	int	val[10];		/* pc, regs 8-15 and __ovno */
+} label_t;
+#endif
 typedef	struct	_quad { long val[2]; } quad;
 typedef	long	daddr_t;
 typedef	char *	caddr_t;

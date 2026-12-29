@@ -1,8 +1,9 @@
 """Tool chain driver: the MUTOS 8000 compiler passes (the "seed tools") and our own passes, run on the host under m8krun.
 
   python3 -I tools/tc.py seed                              unpack the seed tools, print their directory
-  python3 -I tools/tc.py c0                                build c0 of 2.11BSD with the seed tools (stage 1), print its path
-  python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] FILE...
+  python3 -I tools/tc.py c0|c1                             build c0 or c1 of 2.11BSD with the seed tools (stage 1), print
+                                                           its path
+  python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] [--stage1] FILE...
 
 Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
 
@@ -13,6 +14,8 @@ The passes and their command lines
        -u: plain char is unsigned; -P: profiling; -w: no warnings; -V: accepted and ignored.  Messages go to stderr as
        "file:line: text"; the exit status is 1 after an error.  c0 creates /tmp/proto.* for prototypes.
   c1   c1 TEMP1 TEMP2 OUT.s
+       Our c1 (stage 1) calls run-time routines of usr/src/lib/libc/z8001/gen, which link() adds (libz.a).  It cuts
+       external names to 8 characters ("_" included); name_collisions() reports the names that become equal.
   c2   c2 IN.s OUT.s                       optimizer (-O), by far the slowest pass
   as   as -u -o OUT.o IN.s
   ld   ld -X [-i] [-s] -o OUT crt0.o OBJ... libc.a      -i: separate I and D (magic E811)
@@ -23,8 +26,8 @@ As a module
   compile(source, outdir, tools, ...)   -> Result;  compile_many() in parallel;  link();  build_c0()
   ToolError(passname, status, output)   every failure of a pass
 
-Note: the c0 of 2.11BSD writes an intermediate format that the seed c1 does not read; Toolset.stage1() is for running
-c0 (stop="c0") until c1 is extended (plan M0.4).
+The c0 of 2.11BSD writes an intermediate format that the seed c1 does not read: Toolset.stage1() holds c0 and c1 of
+2.11BSD, so `cc --stage1` makes runnable programs.
 
 Every pass runs in a private directory seen by the program as /w, with a private /tmp.  The source is copied there
 under its own name, with the .c and .h files beside it and the headers in its sys/, so messages name file and line of
@@ -46,13 +49,21 @@ import threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "m8krun"))
+import cvopt    # noqa: E402
 import env      # noqa: E402
+import ircode   # noqa: E402
 import m8krun   # noqa: E402
 
 WORK = os.path.join(env.ROOT, "work")
 CCOM = os.path.join(env.ROOT, "usr", "src", "lib", "ccom")
 MEMSET = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "compat-sys5", "memset.c")
 C0_MODULES = ("c00.c", "c01.c", "c02.c", "c03.c", "c04.c", "c05.c", "ansi.c")
+C1DIR = os.path.join(CCOM, "z8001")    # the machine dependent files of c1
+HELPERS = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "z8001", "gen")
+AR_MAGIC = b"\xff\x65"         # 0177545
+C1_MODULES = ("c10.c", "c11.c", "c12.c", "c13.c")          # of CCOM, compiled with -Dz8001
+C1_Z8001 = ("c10.c", "c11.c", "c13.c", "c14.c")            # of C1DIR
+C1_NO_OPT = ()              # modules ("c12.c", "z8001/c10.c") that the seed c2 cannot optimise
 TIMEOUT = 900               # seconds for one pass
 
 SEED_SHA256 = {
@@ -73,6 +84,16 @@ BOOTSTRAP_EDITS = {
         # The seed c0 has no "unsigned long".  For a 32 bit x, (unsigned long)x > 32767 exactly when x > 32767 or x < 0.
         ("if ((unsigned long)lcval > MAXINT)", "if (lcval > MAXINT || lcval < 0)"),
     ],
+}
+
+
+# The same for c1.  The seed has no <setjmp.h>, and the one of 2.11BSD declares prototypes; the jmp_buf of the seed
+# setjmp() needs 3 words.
+C1_BOOTSTRAP_EDITS = {
+    "c1.h": [("#include <setjmp.h>", "typedef int jmp_buf[10];")],
+    "c12.c": [("#include <sys/param.h>\t\t/* for MAX */", "#define\tMAX(a,b)\t((a)>(b)?(a):(b))")],
+    # the seed compiler wants the storage class first
+    "c11.c": [("unsigned register at, st;", "register unsigned at, st;")],
 }
 
 
@@ -193,6 +214,7 @@ class Toolset:
     crt0: str
     libc: str
     include: str
+    helpers: str = None     # archive of the run-time routines our c1 calls, linked before libc
 
     @classmethod
     def seed(cls, seed=None):
@@ -204,7 +226,7 @@ class Toolset:
     @classmethod
     def stage1(cls, **kw):
         t = cls.seed()
-        return t.replace(c0=build_c0(t, **kw))
+        return t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), helpers=build_helpers(t))
 
     def replace(self, **kw):
         return dataclasses.replace(self, **kw)
@@ -378,7 +400,9 @@ def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop
             _write_atomic(out(".i"), text)
             return Result(out(".i"), "".join(messages))
         # c0 gets the name of the .i file only for its messages before the first line marker
-        r = step("c0", tools.c0, ["q.i", "t1", "t2"] + list(c0_options), {"q.i": text}, ["t1", "t2"])
+        # c0 (c00.c) only recognizes "-u" as argv[1], ahead of the source file name
+        before, after = (["-u"], [o for o in c0_options if o != "-u"]) if "-u" in c0_options else ([], list(c0_options))
+        r = step("c0", tools.c0, before + ["q.i", "t1", "t2"] + after, {"q.i": text}, ["t1", "t2"])
         if stop == "c0":
             _write_atomic(out(".t1"), r["t1"])
             _write_atomic(out(".t2"), r["t2"])
@@ -410,6 +434,10 @@ def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CA
     """Link OBJECTS (.o and .a, in this order) with crt0 and libc into OUT."""
     tools = tools or Toolset.seed()
     files = {"crt0.o": _read(tools.crt0), "libc.a": _read(tools.libc)}
+    libs = ["libc.a"]
+    if tools.helpers:
+        files["libz.a"] = _read(tools.helpers)
+        libs.insert(0, "libz.a")
     names = []
     for k, path in enumerate(objects):
         n = _guest_name(path, ".o")
@@ -417,7 +445,7 @@ def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CA
             n = "%d%s" % (k, os.path.splitext(path)[1])
         files[n] = _read(path)
         names.append(n)
-    args = ["-X"] + (["-i"] if separate else []) + (["-s"] if strip else []) + ["-o", "a.out", "crt0.o"] + names + ["libc.a"]
+    args = ["-X"] + (["-i"] if separate else []) + (["-s"] if strip else []) + ["-o", "a.out", "crt0.o"] + names + libs
     result, messages = _step("ld", tools.ld, args, files, ["a.out"], cache, source=out)
     if "ndefined" in messages:
         raise ToolError("ld", 0, messages, out)
@@ -429,6 +457,29 @@ def sizes(program):
     """-> (text, data, bss) from the a.out header."""
     head = _read(program)[:8]
     return tuple(int.from_bytes(head[i:i + 2], "big") for i in (2, 4, 6))
+
+
+# characters of a symbol that c1, as and ld keep, the leading "_" included
+NAME_LENGTH = 8
+
+
+def name_collisions(intermediates, length=NAME_LENGTH):
+    """Intermediate files of c0 (NAME.t1) of one program -> [(cut name, [full names])] of the external names that are
+    different but equal after the cut to `length` characters."""
+    names = {}
+    for path in intermediates:
+        for r in ircode.decode(_read(path)):
+            if r[0] in ("SYMDEF", "RLABEL"):
+                name = r[1]
+            elif r[0] == "CSPACE":
+                name = r[1]
+            elif r[0] == "NAME" and r[2] == ircode.EXTERN:
+                name = r[3]
+            else:
+                continue
+            if name:
+                names.setdefault(name[:length], set()).add(name)
+    return sorted((cut, sorted(full)) for cut, full in names.items() if len(full) > 1)
 
 
 def build_c0(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE, z8001=True):
@@ -451,12 +502,70 @@ def build_c0(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEF
     return out
 
 
+def archive(members):
+    """[(name, contents)] -> an archive of the MUTOS `ar` format (V7: 16 bit magic, big-endian header), with no times
+    or owners, so that it depends on the members only"""
+    out = [AR_MAGIC]
+    for name, data in members:
+        out.append(name.encode("ascii").ljust(14, b"\0")[:14] + bytes(4) + bytes(2) + (0o100644).to_bytes(2, "big")
+                   + len(data).to_bytes(4, "big") + data + bytes(len(data) & 1))
+    return b"".join(out)
+
+
+def build_helpers(tools=None, outdir=None, cache=DEFAULT_CACHE):
+    """the run-time routines of our c1 (usr/src/lib/libc/z8001/gen) as an archive -> path of outdir/libz.a"""
+    tools = tools or Toolset.seed()
+    outdir = outdir or os.path.join(WORK, "stage1")
+    sources = sorted(os.path.join(HELPERS, n) for n in os.listdir(HELPERS) if n.endswith(".s"))
+    results = [compile(s, os.path.join(outdir, "objz"), tools, cache=cache) for s in sources]
+    out = os.path.join(outdir, "libz.a")
+    _write_atomic(out, archive([(os.path.basename(r.path), _read(r.path)) for r in results]))
+    return out
+
+
+def build_c1(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE):
+    """c1 for the Z8001 (usr/src/lib/ccom: the PL500 files with -Dz8001 and those in z8001/) compiled with `tools`
+    (default: seed) and linked with separate I and D -> path of outdir/c1.  `edits` maps a file name relative to ccom
+    ("c12.c", "c1.h", "z8001/c10.c", "z8001/table.s") to [(old, new)] changes of the copy that is compiled (for the
+    counter-checks of the tests)."""
+    tools = tools or Toolset.seed()
+    outdir = outdir or os.path.join(WORK, "stage1")
+    changes = {n: list(v) for n, v in C1_BOOTSTRAP_EDITS.items()}
+    for n, v in (edits or {}).items():
+        changes.setdefault(n, []).extend(v)
+    for name, c in changes.items():
+        path = os.path.join(CCOM, name)
+        _edit({name: _read(path)}, {name: c})       # fail at once, also for a file that is not a module
+    table = {"z8001/table.s": _read(os.path.join(C1DIR, "table.s"))}
+    _edit(table, {n: c for n, c in changes.items() if n in table})
+    generated = os.path.join(outdir, "gen", "table_z8k.s")
+    _write_atomic(generated, cvopt.convert(table["z8001/table.s"].decode("ascii"), data_strings=True).encode("ascii"))
+    objects = os.path.join(outdir, "obj1")
+
+    def module(name):
+        sub, base = os.path.split(name)
+        e = {base: changes[name]} if name in changes else {}
+        if "c1.h" in changes:
+            e["i0/c1.h" if sub else "c1.h"] = changes["c1.h"]
+        return compile(os.path.join(CCOM, name), os.path.join(objects, sub), tools, opt=opt and name not in C1_NO_OPT,
+                       edits=e, cache=cache, defines=["z8001"], includes=[CCOM] if sub else [])
+
+    names = list(C1_MODULES) + ["z8001/" + m for m in C1_Z8001]
+    with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
+        results = list(pool.map(module, names))
+    results.append(compile(generated, objects, tools, cache=cache))
+    out = os.path.join(outdir, "c1")
+    link([r.path for r in results], out, tools, separate=True, cache=cache)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed")
-    p = sub.add_parser("c0")
-    p.add_argument("-j", type=int, dest="jobs")
+    for name in ("c0", "c1"):
+        p = sub.add_parser(name)
+        p.add_argument("-j", type=int, dest="jobs")
     p = sub.add_parser("cc")
     p.add_argument("-O", action="store_true", dest="opt")
     g = p.add_mutually_exclusive_group()
@@ -468,6 +577,7 @@ def main(argv=None):
     p.add_argument("-o", dest="out")
     p.add_argument("-j", type=int, dest="jobs")
     p.add_argument("--c0", help="c0 to use instead of the seed one (its output must fit the seed c1)")
+    p.add_argument("--stage1", action="store_true", help="c0 and c1 of 2.11BSD")
     p.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     try:
@@ -477,8 +587,12 @@ def main(argv=None):
             path = build_c0(jobs=a.jobs)
             print(path)
             print("c0: text %d, data %d, bss %d bytes" % sizes(path), file=sys.stderr)
+        elif a.cmd == "c1":
+            path = build_c1(jobs=a.jobs)
+            print(path)
+            print("c1: text %d, data %d, bss %d bytes" % sizes(path), file=sys.stderr)
         else:
-            tools = Toolset.seed()
+            tools = Toolset.stage1() if a.stage1 else Toolset.seed()
             if a.c0:
                 tools = tools.replace(c0=os.path.abspath(a.c0))
             if a.out and a.stop and len(a.files) > 1:

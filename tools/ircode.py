@@ -29,10 +29,26 @@ def defines(path):
     return out
 
 
+def _z8001(text):
+    """a minimal #ifdef z8001/#else/#endif preprocessor (no nesting): keeps the z8001 branch"""
+    out, keep, lines = [], [True], text.split("\n")
+    for line in lines:
+        s = line.strip()
+        if s == "#ifdef z8001":
+            keep.append(keep[-1])
+        elif s == "#else" and len(keep) > 1:
+            keep[-1] = not keep[-1]
+        elif s == "#endif" and len(keep) > 1:
+            keep.pop()
+        elif keep[-1]:
+            out.append(line)
+    return "\n".join(out)
+
+
 def opdope(path):
-    """-> list of the flag words of `int opdope[]` in a C source"""
+    """-> list of the flag words of `int opdope[]` in a C source, for the z8001 branch of any #ifdef"""
     with open(path, encoding="latin-1") as f:
-        text = f.read()
+        text = _z8001(f.read())
     body = re.search(r"int\s+opdope\[\]\s*=?\s*\{(.*?)\n\};?", text, re.S)[1]
     return [int(n, 8) for n in re.findall(r"^\s*(0[0-7]*)\s*,", body, re.M)]
 

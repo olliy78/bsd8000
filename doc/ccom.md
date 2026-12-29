@@ -71,4 +71,34 @@ in the last line of the table.
 ## 6. Conventions of the generated code (from mutos8k, kept)
 
 `csv` saves r8 to r13 below the old r14; r14 is the frame pointer, first argument at `4(r14)`; r15 is the stack pointer; the caller removes the
-arguments; an `int` result is in r2 (*to be confirmed by the tests of M0.4*), `long` in rr2.
+arguments; an `int` result is in r2, `long` in rr2 (tested).
+
+## 7. `c1` for the Z8001 (M0.4)
+
+Base is the PL500 text of `c10.c` to `c13.c` and `c1.h` with `#ifdef z8001`; without it the preprocessed text is that of PL500 (tested).
+What is machine code generation throughout is in `usr/src/lib/ccom/z8001/`, with the function names and the style of PL500:
+
+| File | Contents |
+|---|---|
+| `c10.c` | `rcexpr`, `cexpr`, library calls, initial values, register handling |
+| `c11.c` | addresses, branches, structure assignment, sections |
+| `c13.c`, `table.s` | instruction names, branch table, code templates (`tools/cvopt.py` converts them) |
+| `c14.c` | new: extension of bytes, which the PDP-11 does when it loads them; splitting of statements that run out of registers |
+
+* Operators beyond PL500, internal to `c1`: `ZRSH`, `ASZRSH` (constant unsigned right shift), `UTOC` 130 (zero extension), bit operations 131 to 135.
+* Division and long arithmetic without a fitting instruction call the routines in `usr/src/lib/libc/z8001/gen`.
+* Names keep their length inside `c1` and are cut to 8 characters on output until M1.1; `tc.name_collisions()` reports names that become equal.
+* Signed plain `char` costs nothing measurable: in the modules of `c0` 34 `extsb`, against 34 equally long clearing instructions for unsigned
+  (text 28,922 and 28,918 bytes, *measured*).
+
+*Measured* (tests in `tests/test_c1_*.py`): 1,181 cases (every operator with every pair of types, in random places) agree with an independent
+model; three more random sets with 3,543 cases as well.  `c0` compiled with this `c1` writes the same files as before.  Faults put into
+`c1` on purpose are found.
+
+### Known problems
+
+* **Optimizer:** with the MUTOS `c2` (`-O`) 13 of the 1,181 cases are wrong.  One cause: `c2` drops `ldl rr4,rr2` although r5 is used afterwards.
+  The code of `c1` alone is right.  M0.5.
+* `while (*p++ = *q++)` extends the byte without need; the result is right.
+* As in PL500: an unsigned long constant of 2^31 and more becomes a negative `double`; `signed >> unsigned` shifts logically only where
+  `c1` still sees the type of the count.  The model leaves these cases out.

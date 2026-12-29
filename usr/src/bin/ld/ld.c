@@ -143,6 +143,13 @@ static char *sccsid = "@(#)ld.c	4.7 (2.11BSD) 2026/9/21";
 
 #define RELFLG	01
 
+#ifdef z8001
+/* text is rounded to a mapper page for read-only text, else to a word */
+#define	TPAD	(iflag ? 01 : 07777)
+#else
+#define	TPAD	077
+#endif
+
 #define THUNKSIZ	8
 
 /*
@@ -168,6 +175,9 @@ typedef struct {
 		int	nread;
 		int	bsize;		/* MUST be a power of 2 */
 		int	*buff;
+#ifdef z8001
+		int	skew;		/* 1 if the buffer starts at an odd offset */
+#endif
 		} STREAM;
 #define	Iptr	ptr.iptr
 #define	Cptr	ptr.cptr
@@ -458,6 +468,10 @@ char **argv;
 			tsize = tsizwas;
 			continue;
 		case 'Z':
+#ifdef z8001
+			/* until plan M1.3: no file rather than a wrong one */
+			error(1, "-Z: overlays are not supported for the z8001 yet");
+#endif
 			if (!inov) {
 				tsizwas = tsize;
 				if (numov == 0) {
@@ -1070,7 +1084,7 @@ middle()
 	 * Now set symbols to their final value
 	 */
 	if (nflag || iflag)
-		tsize = add(tsize, 077, "text") & ~077;
+		tsize = add(tsize, TPAD, "text") & ~TPAD;
 	ttsize = tsize;
 	if (numov) {
 		register int i;
@@ -1465,12 +1479,20 @@ load2td(lp, creloc, b1, b2)
 			sp = (SYMBOL *)(vmmapseg(&Vspace, VSEG(vsym))->s_cinfo +
 					VOFF(vsym));
 			if (sp->n_type==N_EXT+N_UNDF) {
+#ifdef z8001
+				if ((u_int)(nsym + i) > 07777)
+					error(1, "too many symbols for a relocation word");
+#endif
 				r = (r&01) + ((nsym + i)<<4) + REXT;
 				break;
 			}
 			t += sp->n_value;
 			r = (r&01) + ((sp->n_type-(N_EXT+N_ABS))<<1);
 			break;
+#ifdef z8001
+		case RABS:		/* V7 leaves it to the default label */
+			break;
+#endif
 #ifndef pdp11
 		default:
 			error(1, "relocation format botch (symbol type))");
@@ -1518,7 +1540,7 @@ finishout()
 	}
 	if (nflag||iflag) {
 		n = torigin;
-		while (n&077) {
+		while (n&TPAD) {
 			n += 2;
 			putw(0, toutb);
 			if (rflag)
@@ -1652,7 +1674,11 @@ finishout()
 			type = filhdr.e.a_magic;
 	}
 	if (type && !rflag) {
+#ifdef z8001
+		fprintf(stderr, "ld: too big for type %x\n", type);
+#else
 		fprintf(stderr, "ld: too big for type %o\n", type);
+#endif
 		errlev = 2;
 	}
 	delarg = errlev;
@@ -1665,7 +1691,11 @@ rnd8k(siz)
 	{
 	long l = siz;
 
+#ifdef z8001
+	return((l + 07777) & ~07777L);		/* a page of the mapper */
+#else
 	return((l + 017777) & ~017777L);
+#endif
 	}
 
 mkfsym(s)
@@ -1711,11 +1741,29 @@ dseek(which, aloc, s)
 	register u_int b, o;
 	int n;
 
+#ifdef z8001
+	/*
+	 * A member with a long name of odd length starts at an odd offset, and
+	 * the Z8000 ignores bit 0 of a word address: the buffers of the word
+	 * streams then start one byte later.
+	 */
+	n = which == STRINGS || which == STRINGS2 ? 0 : (int)aloc & 1;
+	if	(n != sp->skew)
+		{
+		sp->skew = n;
+		sp->bno = -1;
+		}
+	aloc -= n;
+#endif
 	b = aloc / sp->bsize;
 	o = aloc & (sp->bsize - 1);
 	if	(sp->bno != b)
 		{
+#ifdef z8001
+		(void)lseek(infil, (off_t)sp->bsize * b + sp->skew, L_SET);
+#else
 		(void)lseek(infil, (off_t)sp->bsize * b, L_SET);
+#endif
 		if	((n = read(infil, (char *)sp->buff, sp->bsize)) < 0)
 			n = 0;
 		sp->bno = b;
@@ -1723,7 +1771,12 @@ dseek(which, aloc, s)
 		}
 	sp->nibuf = sp->nread - o;
 	sp->Cptr = (char *)sp->buff + o;
+#ifdef z8001
+	/* mgets() reads STRINGS2 by bytes too */
+	if	(which != STRINGS && which != STRINGS2)
+#else
 	if	(which != STRINGS)
+#endif
 		sp->nibuf >>= 1;
 	if	(s != -1)
 		sp->nsize = (s >> 1) & 077777;
@@ -1737,7 +1790,11 @@ get(which)
 	register STREAM *sp = &Input[which];
 
 	if (--sp->nibuf < 0) {
+#ifdef z8001
+		dseek(which, (off_t)(sp->bno + 1) * sp->bsize + sp->skew, -1);
+#else
 		dseek(which, (off_t)(sp->bno + 1) * sp->bsize, -1);
+#endif
 		--sp->nibuf;
 	}
 	if (--sp->nsize <= 0) {
@@ -2021,7 +2078,15 @@ char *s;
 	r = (long)(u_int)a + (u_int)b;
 	if (r >= 0200000)
 		{
+#ifdef z8001
+		{
+		static char msg[32];	/* no alloca() for the Z8001 */
+
+		ap = msg;
+		}
+#else
 		ap = (char *)alloca(strlen(s) + 1 + sizeof (" overflow"));
+#endif
 		strcpy(ap, s);
 		strcat(ap, " overflow");
 		error(1, ap);
@@ -2114,6 +2179,9 @@ skip()
 
 	len = chdr.size + (chdr.size + chdr.lname & 1);
 	len += sizeof (HDR);
+#ifdef z8001
+	len += chdr.lname;	/* chdr.size does not count the long name */
+#endif
 	return(len);
 	}
 
@@ -2131,6 +2199,9 @@ inistr(which)
 			if	(sp->buff)
 				{
 				sp->bsize = size;
+#ifdef z8001
+				sp->bno = -1;	/* the new buffer holds nothing */
+#endif
 				return;
 				}
 			size >>= 1;

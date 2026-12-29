@@ -1,7 +1,8 @@
 # Object, archive and program files (M1.1)
 
 Decided 2026-12-29.  Rule: the files are those of 2.11BSD PL500 (`sys/exec.h`, `a.out.h`, `nlist.h`, `ar.h`, `ranlib.h`); only what the
-machine requires differs.  `ld`, `nm`, `ar`, `ranlib`, `strip`, `size` and `nlist()` therefore keep their PL500 text.
+machine requires differs.  `ranlib`, `strip`, `size` and `nlist()` therefore keep their PL500 text;
+`ld`, `nm`, `ar` and `exec.h` have small parts under `#ifdef z8001` (`doc/changed_files.txt`).
 
 ## Layout
 
@@ -43,21 +44,38 @@ Only whole 16-bit words are relocated.  `calr`, `jr` and `djnz` are resolved by 
 
 ## Archives
 
-`ar.h` of PL500: `!<arch>\n`, 60-byte text headers, `#1/` for long names.  The table of contents is `__.SYMDEF` as written by `ranlib` of PL500.
+`ar.h` of PL500: `!<arch>\n`, 60-byte text headers, `#1/` for long names.  The table of contents is `__.SYMDEF` as written by `ranlib` of PL500:
+the length in front of its entries and the one in front of its strings count only what follows them.  A member with a long name may start at an
+odd offset; the pad byte follows name plus data.
 
 ## Alignment
 
-Text is rounded to 2 bytes, for E810 and overlays to 4,096 (one page of the mapper), where the PDP-11 rounds to 8,192.  The data of E811
-start at 0.
+Text (`a_text`) is rounded to 2 bytes, for E810 and overlays to 4,096 (one page of the mapper), where the PDP-11 rounds to 64 and 8,192.
+The data of E811 start at 0, those of E810 behind the rounded text.  `_etext` is the length before rounding.
+
+## Loader
+
+* Limits (measured with a test each): 2,000 external symbols; then `ld` uses 39,900 bytes of its data segment.  800 external references per
+  object file and 350 members loaded from libraries are constants of `ld.c`.  The 68 kernel modules of `tools/kprobe.py`, without drivers
+  and assembler files, have 704 external names.
+* With `-r` the local symbols count for the 4,096 symbol numbers of a relocation word; `-x` drops them.
+* The limit of 56 KB for data and BSS ("too big") stays: it leaves 8 KB for the stack, as on the PDP-11.
+* `-Z` (overlays) is refused until M1.3.
+* A text symbol defined twice is accepted without a message and the first one used: behaviour of PL500, kept.
+
+Errors of PL500 corrected under `z8001`, each with a test that fails without the correction: `ld` and `nm` ignored the length of long member
+names; `ar` and `ranlib` lost their place after a long name of odd length; `ar xu` did not skip a member it left alone; `ld` counted the bytes
+of a large table of contents as words, used a stale block for the second one, and read words at odd offsets.
 
 ## Seed files
 
 The seed `libc.a` and `crt0.o` have the old symbols and the old archive header.  Until M1.6 the libc of PL500 replaces them, `tools/objconv.py`
 converts them: names of 8 characters stay as they are.  A name longer than 8 characters that a program needs from the seed library
 is given to `objconv.py` in a table (`old name`, `full name`); a missing entry shows as an undefined symbol.
+`tc.Toolset.stage1(newld=True)` links this way.  The images equal those of the seed `ld`, which only rounds E811 text to 256 bytes.
 
 ## Order of the work
 
 1. `tools/aout.py`: reader and writer of both formats, `tools/objconv.py`.
-2. `ld`, `nm`, `ar`, `ranlib`, `strip`, `size` of PL500; `ld` without overlay thunks (M1.3).
+2. `ld`, `nm`, `ar`, `ranlib`, `strip`, `size` of PL500; `ld` without overlay thunks (M1.3).  Steps 1 and 2 are done (M1.1a).
 3. `as`: names of 32 characters and the string table.  Then `c1` and `c2` stop cutting names, and `Toolset.stage1()` uses all of them.

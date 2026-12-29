@@ -124,7 +124,7 @@ result (`c == d && f()`), and `if (l += 0)` with a `long` tested old flags (`tes
 
 Stage 1 contains the `cpp` of PL500 (`tc.build_cpp`): `cpp.c`, `cpc.c`, `token.c` with `-DLIBVMF -DNVMPGS=12` as in its Makefile, `libvmf`, and
 from the 2.11BSD libc `bzero`, `memcpy`, `memset`, `strchr`, `strrchr`, `getopt`.  Until M1.6 it is linked with the MUTOS seed libc;
-`usr/src/lib/cpp/z8001` holds the headers for that and `vfprintf` and `mkstemp`.  The seed `cpp` cannot process it, so the host's makes a
+`usr/src/lib/libc/z8001/seed` holds the headers for that and `vfprintf` and `mkstemp`.  The seed `cpp` cannot process it, so the host's makes a
 first one, and that one processes the sources of the second.
 
 Under `z8001`: predefined `__z8001__`, `z8001`, `__BSD2_11__`, `BSD2_11`, `unix`; 16-bit marks in the symbol tree; the output file is made with

@@ -274,7 +274,7 @@ copy_ar(cfp, size)
 	static char pad = '\n';
 	off_t sz;
 	register int from, nr, nw, off, to;
-#ifdef	pdp11
+#if	defined(pdp11) || defined(z8001)
 	char buf[2*1024];
 #else
 	char buf[8*1024];
@@ -297,7 +297,17 @@ copy_ar(cfp, size)
 		error(cfp->rname);
 	}
 
+#ifdef z8001
+	/*
+	 * The pad byte of a member with a long name follows name and data, and
+	 * chdr.size counts only the data: without this ar and ranlib lose their
+	 * place after a long name of odd length.
+	 */
+	if (cfp->flags & RPAD && (size == chdr.size ? size + chdr.lname : size) & 1
+	    && (nr = read(from, buf, 1)) != 1) {
+#else
 	if (cfp->flags & RPAD && size & 1 && (nr = read(from, buf, 1)) != 1) {
+#endif
 		if (nr == 0)
 			badfmt();
 		error(cfp->rname);

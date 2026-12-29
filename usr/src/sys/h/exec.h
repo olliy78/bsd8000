@@ -36,11 +36,25 @@ struct	xexec {
 	struct	ovlhdr	o;
 	};
 
+#ifdef z8001
+/*
+ * The MUTOS numbers: E8 in the high byte, the digits of the PDP-11 number in
+ * the low byte, so that no system starts a file of the other one.
+ */
+#define	A_MAGIC1	0xE807	/* normal */
+#define	A_MAGIC2	0xE810	/* read-only text */
+#define	A_MAGIC3	0xE811	/* separated I&D */
+#define	A_MAGIC4	0xE805	/* overlay */
+#define	A_MAGIC5	0xE830	/* auto-overlay (nonseparate) */
+#define	A_MAGIC6	0xE831	/* auto-overlay (separate) */
+#else
 #define	A_MAGIC1	0407	/* normal */
 #define	A_MAGIC2	0410	/* read-only text */
 #define	A_MAGIC3	0411	/* separated I&D */
 #define	A_MAGIC4	0405	/* overlay */
 #define	A_MAGIC5	0430	/* auto-overlay (nonseparate) */
 #define	A_MAGIC6	0431	/* auto-overlay (separate) */
+
+#endif /* z8001 */
 
 #endif

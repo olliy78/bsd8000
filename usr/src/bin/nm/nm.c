@@ -265,6 +265,9 @@ FILE *af;
 		return(0);
 	off += (sizeof (struct ar_hdr) + chdr.size + 
 		(chdr.size + chdr.lname & 1));
+#ifdef z8001
+	off += chdr.lname;	/* chdr.size does not count the long name */
+#endif
 	return(1);
 }
 

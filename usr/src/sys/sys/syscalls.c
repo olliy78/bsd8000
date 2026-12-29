@@ -9,7 +9,7 @@
 /*
  * System call names.
  */
-#ifndef pdp11
+#if !defined(pdp11) && !defined(z8001)
 char *syscallnames[] = {
 	"indir",		/*   0 = indir */
 	"exit",			/*   1 = exit */

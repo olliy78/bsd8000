@@ -90,3 +90,20 @@ def test_too_complicated_is_an_error(c1tools, tmp_path):
         c1util.assembler(c1tools, tmp_path, source)
     assert e.value.passname == "c1" and e.value.status == 1
     assert "Register overflow: simplify expression" in e.value.output
+
+
+def test_strings_behind_declarations(c1tools, tmp_path):
+    """string constants of a module whose last items are uninitialized variables (sys/conf/param.c)"""
+    source = """struct m { int a, b; } tab[24];
+struct x { struct m *a, *b; char *n; } mm[1] = { tab, &tab[24], "coremap", };
+int last[4];
+main() { printf("%s %d %d\\n", mm[0].n, (mm[0].b - mm[0].a), last[3]); }
+"""
+    alone = source[:source.index("main")]
+    assert c1util.run(c1util.build(c1tools, tmp_path, {"t.c": source}), tmp_path) == "coremap 24 0\n"
+    files = {"a.c": alone, "b.c": """extern struct x { char *a, *b, *n; } mm[];
+main() { printf("%s %d\\n", mm[0].n, mm[0].b - mm[0].a); }
+"""}
+    d = tmp_path / "two"
+    d.mkdir()
+    assert c1util.run(c1util.build(c1tools, d, files), d) == "coremap 96\n"

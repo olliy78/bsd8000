@@ -16,3 +16,11 @@ typedef unsigned short	u_short;
 typedef unsigned int	u_int;
 typedef unsigned int	size_t;
 #endif
+#ifndef _Z8_TYPES2
+#define _Z8_TYPES2
+typedef unsigned long	u_long;
+typedef unsigned int	mode_t;
+typedef int		uid_t;
+typedef int		gid_t;
+typedef long		sigset_t;
+#endif

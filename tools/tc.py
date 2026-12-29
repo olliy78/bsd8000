@@ -3,6 +3,7 @@
   python3 -I tools/tc.py seed                              unpack the seed tools, print their directory
   python3 -I tools/tc.py cpp|c0|c1|c2                      build cpp, c0, c1 or c2 of 2.11BSD with the seed tools
                                                            (stage 1), print its path
+  python3 -I tools/tc.py ld|nm|ar|ranlib|size|strip        build the object file tool of 2.11BSD (stage 1), print its path
   python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] [--stage1] FILE...
 
 Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
@@ -20,6 +21,8 @@ The passes and their command lines
   c2   c2 [-n] IN.s OUT.s                  optimizer (-O); -n: statistics on stderr
   as   as -u -o OUT.o IN.s
   ld   ld -X [-i] [-s] -o OUT crt0.o OBJ... libc.a      -i: separate I and D (magic E811)
+       With Toolset.newld (stage1(newld=True), build_ld) link() converts crt0, libc and the objects of the seed as with
+       objconv and runs the ld of 2.11BSD instead.
 
 As a module
   Seed().directory()                    the unpacked seed tools
@@ -57,6 +60,8 @@ import cvopt    # noqa: E402
 import env      # noqa: E402
 import ircode   # noqa: E402
 import m8krun   # noqa: E402
+import aout     # noqa: E402
+import objconv  # noqa: E402
 
 WORK = os.path.join(env.ROOT, "work")
 CCOM = os.path.join(env.ROOT, "usr", "src", "lib", "ccom")
@@ -72,12 +77,16 @@ INCLUDE = os.path.join(env.ROOT, "usr", "include")       # headers of this tree
 LIBC = os.path.join(env.ROOT, "usr", "src", "lib", "libc")
 # cpp of 2.11BSD (lib/cpp/Makefile: LIBVMF, 12 pages) on the MUTOS seed libc: headers for that libc first, then those
 # of the seed (stdio, stat: the layouts of V7), then those of this tree
-CPP_HEADERS = os.path.join(CPPDIR, "z8001", "include")
+SRC = os.path.join(env.ROOT, "usr", "src")
+# temporary helpers for programs on the MUTOS seed libc, until the libc of 2.11BSD (plan M1.6)
+SEEDLIB = os.path.join(LIBC, "z8001", "seed")
+CPP_HEADERS = os.path.join(SEEDLIB, "include")
 CPP_DEFINES = ("z8001", "LIBVMF=1", "NVMPGS=12")
 # relative to usr/src: cpp, its virtual memory library, and what it needs from the libc of 2.11BSD
 CPP_MODULES = ("lib/cpp/cpp.c", "lib/cpp/cpc.c", "lib/cpp/token.c", "usr.lib/libvmf/vmf.c", "lib/libc/gen/bzero.c",
                "lib/libc/compat-sys5/memcpy.c", "lib/libc/compat-sys5/memset.c", "lib/libc/compat-sys5/strchr.c",
-               "lib/libc/compat-sys5/strrchr.c", "lib/libc/stdlib/getopt.c", "lib/cpp/z8001/compat.c")
+               "lib/libc/compat-sys5/strrchr.c", "lib/libc/stdlib/getopt.c", "lib/libc/z8001/seed/compat.c",
+               "lib/cpp/z8001/compat.c")
 C1_MODULES = ("c10.c", "c11.c", "c12.c", "c13.c")          # of CCOM, compiled with -Dz8001
 C1_Z8001 = ("c10.c", "c11.c", "c13.c", "c14.c")            # of C1DIR
 C1_NO_OPT = ()              # modules ("c12.c", "z8001/c10.c") that are not optimised
@@ -235,6 +244,7 @@ class Toolset:
     libc: str
     include: str
     helpers: str = None     # archive of the run-time routines our c1 calls, linked before libc
+    newld: str = None       # the ld of 2.11BSD (build_ld): link() then converts its inputs and uses it instead of `ld`
 
     @classmethod
     def seed(cls, seed=None):
@@ -244,12 +254,15 @@ class Toolset:
                    crt0=j("lib/crt0.o"), libc=j("lib/libc.a"), include=j("include"))
 
     @classmethod
-    def stage1(cls, include=None, **kw):
+    def stage1(cls, include=None, newld=False, **kw):
         """cpp, c0, c1 and c2 of 2.11BSD.  `include` is the /usr/include of the compiled programs, include_tree() for the
         headers of this tree; default: those of the seed, which belong to the libc that link() uses."""
         t = cls.seed()
         t = t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), c2=build_c2(t), helpers=build_helpers(t))
-        return t.replace(cpp=build_cpp(t), include=include or t.include)
+        t = t.replace(cpp=build_cpp(t))
+        if newld:
+            t = t.replace(newld=build_ld(t))
+        return t.replace(include=include or t.include)
 
     def replace(self, **kw):
         return dataclasses.replace(self, **kw)
@@ -580,6 +593,105 @@ def build_cc(tools=None, outdir=None, edits=None, opt=True, cache=DEFAULT_CACHE)
     return out
 
 
+# ---- the object file tools of 2.11BSD (plan M1.1), on the MUTOS seed libc
+
+AR = os.path.join(SRC, "bin", "ar")
+# what the tools take from the libc of 2.11BSD, relative to usr/src; lib/libc/z8001/seed holds what is missing
+_LIB = {"nsym": "lib/libc/pdp/gen/nsym.c", "strtol": "lib/libc/stdlib/strtol.c", "bcopy": "lib/libc/gen/bcopy.c",
+        "bcmp": "lib/libc/gen/bcmp.c", "bzero": "lib/libc/gen/bzero.c", "memset": "lib/libc/compat-sys5/memset.c",
+        "getopt": "lib/libc/stdlib/getopt.c", "compat": "lib/libc/z8001/seed/compat.c", "fs": "lib/libc/z8001/seed/fs.c",
+        "strerror": "lib/libc/z8001/seed/strerror.c", "strchr": "lib/libc/compat-sys5/strchr.c",
+        "strrchr": "lib/libc/compat-sys5/strrchr.c", "printf": "lib/libc/z8001/seed/printf.c", "progname": "lib/libc/z8001/seed/progname.c"}
+
+
+def _lib(*names):
+    return tuple(_LIB[n] for n in names)
+
+
+# program -> (its modules relative to usr/src, further -D)
+TOOLS = {
+    "ld": (("bin/ld/ld.c", "usr.lib/libvmf/vmf.c") + _lib("nsym", "strtol", "bcopy", "bcmp", "bzero", "memset", "compat",
+                                                        "fs", "printf"), ("NUM_VM_PAGES=20",)),
+    "nm": (("bin/nm/nm.c",) + _lib("nsym", "strtol", "bcopy", "bcmp"), ()),
+    "ar": (tuple("bin/ar/%s.c" % n for n in ("append", "ar", "archive", "contents", "delete", "extract", "misc", "move",
+                                             "print", "replace", "strmode"))
+           + _lib("strtol", "bcopy", "bcmp", "getopt", "compat", "fs", "strerror", "progname",
+                   "strchr", "strrchr", "printf"), ()),
+    "ranlib": (("bin/ar/archive.c",) + tuple("usr.bin/ranlib/%s.c" % n for n in ("build", "misc", "ranlib", "touch"))
+               + _lib("nsym", "strtol", "bcopy", "bcmp", "getopt", "compat", "fs", "strerror", "progname",
+                   "strchr", "strrchr"), ()),
+    "size": (("bin/size.c",) + _lib("nsym", "strerror"), ()),
+    "strip": (("bin/strip.c",) + _lib("nsym", "compat", "fs"), ()),
+}
+# nlist() of 2.11BSD and the offset functions it calls, for programs that use it
+NLIST_MODULES = ("lib/libc/gen/nlist.c", _LIB["nsym"])
+
+
+def format_headers():
+    """a directory with the headers of this tree that the seed has in another form (a.out.h, ar.h) -> its path; it has
+    to stand before the directory of the seed headers"""
+    tree = include_tree()
+    out = tree + "-format"
+    if not os.path.isdir(out):
+        tmp = tempfile.mkdtemp(dir=WORK, prefix="include.tmp.")
+        for n in ("a.out.h", "ar.h"):
+            shutil.copy(os.path.join(tree, n), os.path.join(tmp, n))
+        try:
+            os.rename(tmp, out)
+        except OSError:                 # a parallel caller was faster
+            shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def tool_options(name, tools):
+    """-> the defines and include directories for the modules of the tool `name`"""
+    defines = ["z8001", "SEED_FS", 'PROGNAME="%s"' % name] + list(TOOLS.get(name, ((), ()))[1])
+    return dict(defines=defines, includes=[format_headers()] + cpp_includes(tools) + [AR])
+
+
+def build_modules(name, modules, tools, outdir, edits=None, jobs=None, stop="o", opt=True, cache=DEFAULT_CACHE):
+    """compile the modules (relative to usr/src) with the options of the tool `name` -> [Result].  `edits` maps a base
+    name ("ld.c", "exec.h" is not possible) to [(old, new)] changes of the copy that is compiled."""
+    changes = dict(edits or {})
+    for base, c in changes.items():
+        found = [m for m in modules if os.path.basename(m) == base]
+        if not found:
+            raise ToolError("driver", None, "no module %s in %s" % (base, name))
+        _edit({base: _read(os.path.join(SRC, found[0]))}, {base: c})        # fail at once
+    options = tool_options(name, tools)
+
+    def module(m):
+        base = os.path.basename(m)
+        return compile(os.path.join(SRC, m), os.path.join(outdir, "obj-" + name, os.path.dirname(m)), tools, opt=opt,
+                       stop=stop, edits={base: changes[base]} if base in changes else None, cache=cache, **options)
+
+    with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
+        return list(pool.map(module, modules))
+
+
+def build_tool(name, tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE):
+    """one of TOOLS compiled with `tools` (default: stage 1) and linked with separate I and D by tools.ld (the seed one,
+    or tools.newld) -> path of outdir/name"""
+    tools = tools or Toolset.stage1()
+    outdir = outdir or os.path.join(WORK, "stage1")
+    results = build_modules(name, TOOLS[name][0], tools, outdir, edits, jobs, opt=opt, cache=cache)
+    out = os.path.join(outdir, name)
+    link([r.path for r in results], out, tools, separate=True, cache=cache)
+    return out
+
+
+def build_ld(tools=None, outdir=None, edits=None, jobs=None, cache=DEFAULT_CACHE):
+    """the ld of 2.11BSD for Toolset.newld -> path of outdir/ld"""
+    return build_tool("ld", tools, outdir, edits, jobs, cache=cache)
+
+
+def build_nlist(tools=None, outdir=None, jobs=None, cache=DEFAULT_CACHE):
+    """nlist() of 2.11BSD -> [objects] to link into a program, ahead of the libc"""
+    tools = tools or Toolset.stage1()
+    outdir = outdir or os.path.join(WORK, "stage1")
+    return [r.path for r in build_modules("nlist", NLIST_MODULES, tools, outdir, jobs=jobs, cache=cache)]
+
+
 def default_jobs():
     return min(4, os.cpu_count() or 1)
 
@@ -608,7 +720,9 @@ def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CA
         files[n] = _read(path)
         names.append(n)
     args = ["-X"] + (["-i"] if separate else []) + (["-s"] if strip else []) + ["-o", "a.out", "crt0.o"] + names + libs
-    result, messages = _step("ld", tools.ld, args, files, ["a.out"], cache, source=out)
+    if tools.newld:
+        files = {n: d if d.startswith(aout.ARMAG) else objconv.convert(d) for n, d in files.items()}
+    result, messages = _step("ld", tools.newld or tools.ld, args, files, ["a.out"], cache, source=out)
     if "ndefined" in messages:
         raise ToolError("ld", 0, messages, out)
     _write_atomic(out, result["a.out"], 0o755)
@@ -758,6 +872,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="tc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed")
+    for name in TOOLS:
+        p = sub.add_parser(name)
+        p.add_argument("-j", type=int, dest="jobs")
     for name in ("cpp", "c0", "c1", "c2"):
         p = sub.add_parser(name)
         p.add_argument("-j", type=int, dest="jobs")
@@ -778,6 +895,10 @@ def main(argv=None):
     try:
         if a.cmd == "seed":
             print(Seed().directory())
+        elif a.cmd in TOOLS:
+            path = build_tool(a.cmd, jobs=a.jobs)
+            print(path)
+            print("%s: text %d, data %d, bss %d bytes" % ((a.cmd,) + sizes(path)), file=sys.stderr)
         elif a.cmd == "cpp":
             path = build_cpp(jobs=a.jobs)
             print(path)

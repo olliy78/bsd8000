@@ -32,3 +32,17 @@ def stage1(seed):
 def c1tools(seed):
     """the seed Toolset with c0 and c1 of 2.11BSD (stage 1)"""
     return tc.Toolset.stage1()
+
+
+@pytest.fixture(scope="session")
+def newld(c1tools, tmp_path_factory):
+    """the ld of 2.11BSD (plan M1.1), linked by the seed ld"""
+    return tc.build_ld(c1tools, str(tmp_path_factory.mktemp("ld")))
+
+
+@pytest.fixture(scope="session")
+def objtools(c1tools, newld, tmp_path_factory):
+    """{name: path} of ld, nm, ar, ranlib, size and strip, linked by the new ld"""
+    out = str(tmp_path_factory.mktemp("objtools"))
+    tools = c1tools.replace(newld=newld)
+    return {name: tc.build_tool(name, tools, out) for name in tc.TOOLS}

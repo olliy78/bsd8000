@@ -86,7 +86,15 @@ extract(argv)
 
 		if (options & AR_U && !stat(file, &sb) &&
 		    sb.st_mtime > chdr.date)
+#ifdef z8001
+		{
+			/* without this ar reads the data of the member as the next header */
+			skip_arobj(afd);
 			continue;
+		}
+#else
+			continue;
+#endif
 
 		if ((tfd = open(file, O_WRONLY|O_CREAT|O_TRUNC, 0200)) < 0) {
 			(void)fprintf(stderr, "ar: %s: %s.\n",

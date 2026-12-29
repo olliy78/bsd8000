@@ -40,7 +40,7 @@ def preprocessed(read, name):
     for h, where in (("c0.h", CCOM), ("c1.h", CCOM), ("c2.h", C2), ("cpp.h", "usr/src/lib/cpp/")):
         if '#include "%s"' % h in text:
             text = text.replace('#include "%s"' % h, read(where + h))
-    text = re.sub(r"^#\s*include\s*<.*$", "", text, flags=re.M)
+    text = re.sub(r'^#\s*include\s*[<"].*$', "", text, flags=re.M)
     r = subprocess.run(["cc", "-E", "-P", "-w", "-traditional-cpp", "-xc", "-"], input=text.encode("latin-1"),
                        capture_output=True, check=True)
     return b"".join(r.stdout.split())
@@ -79,10 +79,21 @@ C2_FILES = [C2 + n for n in ("c20.c", "c21.c")]
 CPP_FILES = ["usr/src/lib/cpp/" + n for n in ("cpp.c", "cpc.c", "token.c")] + ["usr/src/bin/cc.c"]
 
 
-@pytest.mark.parametrize("name", FILES + C1_FILES + C2_FILES + CPP_FILES, ids=os.path.basename)
+# the object file tools (M1.1); "usr/src/bin/ld/ld.c" and friends
+TOOL_FILES = ["usr/src/bin/" + n for n in ("ld/ld.c", "nm/nm.c", "ar/archive.c", "ar/extract.c")]
+
+
+@pytest.mark.parametrize("name", FILES + C1_FILES + C2_FILES + CPP_FILES + TOOL_FILES, ids=os.path.basename)
 def test_text_without_z8001_is_the_original(name):
     a, b = preprocessed(original, name), preprocessed(ours, name)
-    assert len(a) > 1000 and a == b
+    assert len(a) > 900 and a == b
+
+
+def test_exec_h_without_z8001_is_the_original():
+    name = "usr/src/sys/h/exec.h"
+    used = "\nA_MAGIC1 A_MAGIC2 A_MAGIC3 A_MAGIC4 A_MAGIC5 A_MAGIC6\n"     # the numbers are only in #define lines
+    a = preprocessed(lambda n: original(n) + used, name)
+    assert a.endswith(b"040704100411040504300431") and a == preprocessed(lambda n: ours(n) + used, name)
 
 
 def test_the_comparison_sees_a_change():

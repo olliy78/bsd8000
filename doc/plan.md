@@ -91,7 +91,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 | Package | Content | Unit tests | System tests | State |
 |---|---|---|---|---|
 | M1.0 | `cpp` and `cc` of PL500 for the Z8001: long macro names, `#elif`, the options of 2.11BSD. Added on 2026-12-29: missing in the first version of the plan. | macro names that differ only at character 9; nested conditions; wrong input gives message and exit code | preprocessed text of `sys/sys` compared with the host preprocessor | done 2026-12-29 |
-| M1.1 | String table and names of 32 characters in `c1`, `c2`, `as`; `ld`, `nm`, `ar`, `ranlib`, `strip`, `size` of PL500 for the Z8001. | object file reader and writer round trip; names that differ only at character 9, 32 and 33 | link and run programs with long names | open |
+| M1.1 | String table and names of 32 characters in `c1`, `c2`, `as`; `ld`, `nm`, `ar`, `ranlib`, `strip`, `size` of PL500 for the Z8001. | object file reader and writer round trip; names that differ only at character 9, 32 and 33 | link and run programs with long names | `ld` and the other tools done (`doc/object_format.md`); `as`, `c1`, `c2` open |
 | M1.2 | Runtime helpers: long and unsigned long arithmetic, shifts, `csv`/`cret`, overlay thunks. | each helper against host arithmetic, edge values and random values | programs using them under `m8krun` | open |
 | M1.3 | Kernel link in `ld`: base and overlays, map file, a check for calls that would leave an overlay from interrupt level. | overlay map, forbidden calls, overflow of base, overlay and data | overlaid program under `m8krun` | open |
 | M1.4 | One command builds the tool chain; output identical on repeated builds. | - | two builds in different directories are identical | open |
@@ -160,7 +160,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 - **Release 1.0.**
 
 ### M7: afterwards
-- Networking over SLIP, without supervisor mode; design first.
+- Networking over SLIP, without supervisor mode: concept in `doc/net_supervisor.md`; M2.2 keeps the reservations of its section 8.
 - Real hardware, once the board is built: board test, then the regression set.
 - Larger partitions than 8 MB.
 

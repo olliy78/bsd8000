@@ -8,6 +8,8 @@ Port of 2.11BSD PL500 to the Z8001 (robotron A5120.16, EM1024 with mapper).  Pla
 * Branch `211bsd` holds original sources only.  Shared 2.11BSD files on `main` change as little as possible, under `#ifdef z8001` where
   behaviour differs; Z8001 code goes next to the PDP-11 code (`sys/z8001`, `lib/ccom/z8001`, ...).  Each changed original file is listed in
   `doc/changed_files.txt` (a test compares the list with the tag `pl500`).
+* The tool chain stays as close as possible to PL500 in text and behaviour (owner, 2026-12-29): start from the PL500 program, add what the
+  Z8000 needs; do not start from the MUTOS one where PL500 has its own.  Table in `doc/plan.md`, section 4.
 * Parts from mutos8k are copied once, with source path and commit in `doc/from_mutos8k.md`.  The emulator project (`$K1520EMU`, default
   `../a5120emu`) is called, never copied and never modified.
 * Target C is K&R C as the 2.11BSD compiler understands it.  Host tools: Python 3, standard library only, run with `python3 -I`.

@@ -1,14 +1,15 @@
 """Tool chain driver: the MUTOS 8000 compiler passes (the "seed tools") and our own passes, run on the host under m8krun.
 
   python3 -I tools/tc.py seed                              unpack the seed tools, print their directory
-  python3 -I tools/tc.py c0|c1|c2                          build c0, c1 or c2 of 2.11BSD with the seed tools (stage 1),
-                                                           print its path
+  python3 -I tools/tc.py cpp|c0|c1|c2                      build cpp, c0, c1 or c2 of 2.11BSD with the seed tools
+                                                           (stage 1), print its path
   python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] [--stage1] FILE...
 
 Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
 
 The passes and their command lines
-  cpp  cpp IN OUT [-DNAME] [-IDIR]        V7 cpp: 8 significant characters in macro names, no #elif, below 500 macros
+  cpp  cpp [-DNAME] [-IDIR] IN OUT        seed: V7 cpp, 8 significant characters in macro names, no #elif, below 500
+                                           macros.  Stage 1: cpp of 2.11BSD; its options stand before the files.
   c0   c0 [-u] SOURCE TEMP1 TEMP2 [-P] [-w]
        (2.11BSD c00.c main)  TEMP1 gets the intermediate code; TEMP2 the string literals, which c1 reads after TEMP1.
        -u: plain char is unsigned; -P: profiling; -w: no warnings; -V: accepted and ignored.  Messages go to stderr as
@@ -27,7 +28,9 @@ As a module
   ToolError(passname, status, output)   every failure of a pass
 
 The c0 of 2.11BSD writes an intermediate format that the seed c1 does not read: Toolset.stage1() holds c0, c1 and c2 of
-2.11BSD, so `cc --stage1` makes runnable programs.
+2.11BSD, so `cc --stage1` makes runnable programs.  It also holds the cpp of 2.11BSD (build_cpp), which the seed cpp
+cannot preprocess: the preprocessor of the host makes a first one, which then preprocesses the sources of the second.
+build_cc() makes cc.c of 2.11BSD, the driver that runs in the guest (not used by this module).
 
 Every pass runs in a private directory seen by the program as /w, with a private /tmp.  The source is copied there
 under its own name, with the .c and .h files beside it and the headers in its sys/, so messages name file and line of
@@ -40,6 +43,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,6 +67,17 @@ C2DIR = os.path.join(env.ROOT, "usr", "src", "lib", "c2")
 C2_MODULES = ("c20.c", "z8001/c21.c", "z8001/c22.c")       # of C2DIR, compiled with -Dz8001
 HELPERS = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "z8001", "gen")
 AR_MAGIC = b"\xff\x65"         # 0177545
+CPPDIR = os.path.join(env.ROOT, "usr", "src", "lib", "cpp")
+INCLUDE = os.path.join(env.ROOT, "usr", "include")       # headers of this tree
+LIBC = os.path.join(env.ROOT, "usr", "src", "lib", "libc")
+# cpp of 2.11BSD (lib/cpp/Makefile: LIBVMF, 12 pages) on the MUTOS seed libc: headers for that libc first, then those
+# of the seed (stdio, stat: the layouts of V7), then those of this tree
+CPP_HEADERS = os.path.join(CPPDIR, "z8001", "include")
+CPP_DEFINES = ("z8001", "LIBVMF=1", "NVMPGS=12")
+# relative to usr/src: cpp, its virtual memory library, and what it needs from the libc of 2.11BSD
+CPP_MODULES = ("lib/cpp/cpp.c", "lib/cpp/cpc.c", "lib/cpp/token.c", "usr.lib/libvmf/vmf.c", "lib/libc/gen/bzero.c",
+               "lib/libc/compat-sys5/memcpy.c", "lib/libc/compat-sys5/memset.c", "lib/libc/compat-sys5/strchr.c",
+               "lib/libc/compat-sys5/strrchr.c", "lib/libc/stdlib/getopt.c", "lib/cpp/z8001/compat.c")
 C1_MODULES = ("c10.c", "c11.c", "c12.c", "c13.c")          # of CCOM, compiled with -Dz8001
 C1_Z8001 = ("c10.c", "c11.c", "c13.c", "c14.c")            # of C1DIR
 C1_NO_OPT = ()              # modules ("c12.c", "z8001/c10.c") that are not optimised
@@ -79,8 +94,11 @@ SEED_SHA256 = {
     "lib/libc.a": "59a489a5c84e5b8d13461d7e7d4016fded040453ddd05330633d93c5bcbd9cfd",
 }
 
-# Changes made to the COPY of a source that the seed compiler sees (the files in the tree stay as they are).  Each
-# text must occur exactly once, so a changed original is noticed.  See doc: needed to build stage 1.
+# Changes made to the COPY of a source that a seed tool or the seed headers see (the files in the tree stay as they
+# are).  Each text must occur exactly once, so a changed original is noticed.  See doc: needed to build stage 1.
+# Those for c00.c and c11.c are for the seed c0 alone and are left out when the c0 of 2.11BSD compiles; the others
+# replace headers that the seed libc does not have.
+SEED_C0_ONLY = ("c00.c", "c11.c")
 BOOTSTRAP_EDITS = {
     "c00.c": [
         # The seed c0 has no "unsigned long".  For a 32 bit x, (unsigned long)x > 32767 exactly when x > 32767 or x < 0.
@@ -226,9 +244,12 @@ class Toolset:
                    crt0=j("lib/crt0.o"), libc=j("lib/libc.a"), include=j("include"))
 
     @classmethod
-    def stage1(cls, **kw):
+    def stage1(cls, include=None, **kw):
+        """cpp, c0, c1 and c2 of 2.11BSD.  `include` is the /usr/include of the compiled programs, include_tree() for the
+        headers of this tree; default: those of the seed, which belong to the libc that link() uses."""
         t = cls.seed()
-        return t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), c2=build_c2(t), helpers=build_helpers(t))
+        t = t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), c2=build_c2(t), helpers=build_helpers(t))
+        return t.replace(cpp=build_cpp(t), include=include or t.include)
 
     def replace(self, **kw):
         return dataclasses.replace(self, **kw)
@@ -272,15 +293,18 @@ class Cache:
 DEFAULT_CACHE = Cache()
 
 
-def run_guest(program, args, cwd, include=None, timeout=TIMEOUT):
-    """Run a Z8001 program under m8krun with `cwd` as /w -> (status, output).  Programs with separate I and D (E811,
+def run_guest(program, args, cwd, include=None, timeout=TIMEOUT, root=None, mounts=None):
+    """Run a Z8001 program under m8krun with `cwd` as /w -> (status, output).  `root`: a directory above `cwd` to be seen
+    as /w instead (the program starts in the matching directory below it); `mounts` {guest directory: host directory}.  Programs with separate I and D (E811,
     E831) run with the memory model of the EM1024, all others (the seed tools) with that of the EM256."""
     with open(program, "rb") as f:
         magic = f.read(2)
     cmd = [m8krun.program()]
     if magic not in (b"\xe8\x11", b"\xe8\x31"):
         cmd.append("--em256")
-    cmd += ["-m", "/w=" + os.path.abspath(cwd)]
+    cmd += ["-m", "/w=" + os.path.abspath(root or cwd)]
+    for guest, host in sorted((mounts or {}).items()):
+        cmd += ["-m", "%s=%s" % (guest, os.path.abspath(host))]
     if include:
         cmd += ["-m", "/usr/include=" + os.path.abspath(include)]
     cmd += ["--", os.path.abspath(program)] + list(args)
@@ -338,6 +362,22 @@ def _step(passname, program, args, files, outputs, cache, include=None, source=N
     return result, messages
 
 
+def preprocess_tree(source, out, tools, cwd, root, includes=(), defines=(), options=(), mounts=None):
+    """Run tools.cpp (the 2.11BSD one) in the directory `cwd` of the tree `root`, where sources may include each other by
+    relative names, with tools.include as /usr/include -> (out, messages).  Not cached."""
+    outdir = os.path.dirname(os.path.abspath(out))
+    os.makedirs(outdir, exist_ok=True)
+    args = list(options) + ["-D" + d for d in defines] + ["-I" + d for d in includes] + [source, "/out/out.i"]
+    # the guest has names of 14 characters: the output gets its real name afterwards
+    with tempfile.TemporaryDirectory(dir=outdir) as tmp:
+        status, messages = run_guest(tools.cpp, args, cwd, tools.include, root=root,
+                                     mounts=dict(mounts or {}, **{"/out": tmp}))
+        if status != 0:
+            raise ToolError("cpp", status, messages, source)
+        os.replace(os.path.join(tmp, "out.i"), out)
+    return out, messages
+
+
 def _edit(files, edits):
     for name, changes in edits.items():
         if name not in files:
@@ -391,13 +431,15 @@ def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop
             for n, d in _tree(os.path.join(here, "sys"), lambda n: n.endswith(".h")).items():
                 files["sys/" + n] = d
             files[name] = _read(source)
-            args = [name, "out.i"] + ["-D" + d for d in defines] + ["-I."]
+            # the options first: the getopt() of the 2.11BSD cpp stops at the first file name
+            args = ["-D" + d for d in defines] + ["-I."]
             for k, directory in enumerate(includes):
                 if not os.path.isdir(directory):
                     raise ToolError("driver", None, "no include directory " + directory, source)
                 for n, d in _tree(directory, lambda n: n.endswith(".h")).items():
                     files["i%d/%s" % (k, n)] = d
                 args.append("-Ii%d" % k)
+            args += [name, "out.i"]
             if edits:
                 _edit(files, edits)
             text = step("cpp", tools.cpp, args, files, ["out.i"], tools.include)["out.i"]
@@ -418,9 +460,124 @@ def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop
     if stop == "s":
         _write_atomic(out(".s"), text)
         return Result(out(".s"), "".join(messages))
-    obj = step("as", tools.as_, ["-u", "-o", "a.o", "a.s"], {"a.s": text}, ["a.o"])["a.o"]
+    assemble = lambda t: step("as", tools.as_, ["-u", "-o", "a.o", "a.s"], {"a.s": t}, ["a.o"])["a.o"]
+    try:
+        obj = assemble(text)
+    except ToolError as e:
+        if "symbol table overflow" not in e.output:
+            raise
+        # The seed as holds too few symbols for a module like cpp.c (until the as of M1.1): leave out the lines
+        # "~name" that c1 writes for adb, which change nothing in text and data.
+        obj = assemble(re.sub(rb"(?m)^~.*\n", b"", text))
     _write_atomic(out(".o"), obj)
     return Result(out(".o"), "".join(messages))
+
+
+def host_preprocess(source, out, defines=(), includes=(), cwd=None):
+    """The preprocessor of the host in traditional mode on `source` (relative to `cwd`), with the headers of `includes`
+    only -> out.  Only for the bootstrap of cpp, which the seed cpp cannot process, and for comparisons."""
+    cmd = ["cc", "-E", "-traditional-cpp", "-undef", "-nostdinc", "-w"] + ["-I" + d for d in includes]
+    cmd += ["-D" + d for d in defines]
+    r = subprocess.run(cmd + [source], cwd=cwd, capture_output=True)
+    if r.returncode:
+        raise ToolError("host cpp", r.returncode, r.stderr.decode("latin-1"), source)
+    lines = []
+    for line in r.stdout.split(b"\n"):
+        if line.startswith(b"# "):              # gcc adds flags behind the file name
+            line = b" ".join(line.split(b" ")[:3])
+        lines.append(line)
+    _write_atomic(out, b"\n".join(lines))
+    return out
+
+
+def include_tree():
+    """usr/include of this tree with its symbolic links followed, as it would be installed: m8krun follows no link that
+    leaves a mounted directory, and compile() copies none to directories.  -> path of a copy in work/, named by its
+    contents.  A link to an absolute name below /usr/include means the file of this tree."""
+    files = {}
+
+    def walk(directory, prefix, seen):
+        for n in sorted(os.listdir(directory)):
+            path = os.path.join(directory, n)
+            if os.path.islink(path) and os.readlink(path).startswith("/usr/include/"):
+                path = os.path.join(INCLUDE, os.readlink(path)[len("/usr/include/"):])
+            real = os.path.realpath(path)
+            if os.path.isdir(real):
+                if real not in seen:
+                    walk(real, prefix + n + "/", seen | {real})
+            elif os.path.isfile(real):
+                files[prefix + n] = _read(real)
+
+    walk(INCLUDE, "", {os.path.realpath(INCLUDE)})
+    key = _sha(json.dumps([(n, _sha(d)) for n, d in sorted(files.items())]).encode())[:16]
+    out = os.path.join(WORK, "include-" + key)
+    if not os.path.isdir(out):
+        os.makedirs(WORK, exist_ok=True)
+        tmp = tempfile.mkdtemp(dir=WORK, prefix="include.tmp.")
+        for n, d in files.items():
+            os.makedirs(os.path.dirname(os.path.join(tmp, n)), exist_ok=True)
+            with open(os.path.join(tmp, n), "wb") as f:
+                f.write(d)
+        try:
+            os.rename(tmp, out)
+        except OSError:                 # a parallel caller was faster
+            shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def cpp_includes(tools):
+    """the -I directories of the build of cpp and cc"""
+    return [CPP_HEADERS, tools.include, include_tree()]
+
+
+def build_cpp(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE, host=False, boot=None):
+    """cpp of 2.11BSD for the Z8001, linked with separate I and D -> path of outdir/cpp.  `tools` must hold our c0, c1,
+    c2 and helpers; the default builds them.  First the preprocessor of the host makes a bootstrap cpp (outdir/cpp0),
+    which then preprocesses the sources of the result; host=True stops at the bootstrap one, boot=CPP uses that program
+    instead of a bootstrap one.  `edits` maps a base name
+    ("cpp.c", "token.c", "cpp.h") to [(old, new)] changes of the copy that is compiled (counter-checks of the tests);
+    the bootstrap cpp is built without them."""
+    if tools is None:
+        t = Toolset.seed()
+        tools = t.replace(c0=build_c0(t), c1=build_c1(t), c2=build_c2(t), helpers=build_helpers(t))
+    outdir = outdir or os.path.join(WORK, "stage1")
+    src = os.path.join(env.ROOT, "usr", "src")
+    changes = dict(edits or {})
+    for name, c in changes.items():
+        _edit({name: _read(os.path.join(CPPDIR, name))}, {name: c})     # fail at once
+    if not host and boot is None:
+        boot = build_cpp(tools, outdir, jobs=jobs, opt=opt, cache=cache, host=True)
+    sub = "obj-cpp0" if host else "obj-cpp"
+
+    def module(name):
+        source = os.path.join(src, name)
+        where = os.path.join(outdir, sub, os.path.dirname(name))
+        kw = dict(opt=opt, cache=cache)
+        if host:
+            stem = os.path.splitext(os.path.basename(name))[0]
+            i = host_preprocess(os.path.basename(name), os.path.join(where, stem + ".i"), CPP_DEFINES,
+                                [CPPDIR] + cpp_includes(tools), os.path.dirname(source))
+            return compile(i, where, tools, **kw)
+        return compile(source, where, tools.replace(cpp=boot), edits=changes, defines=CPP_DEFINES,
+                       includes=[CPPDIR] + cpp_includes(tools), **kw)
+
+    with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
+        results = list(pool.map(module, CPP_MODULES))
+    out = os.path.join(outdir, "cpp0" if host else "cpp")
+    link([r.path for r in results], out, tools, separate=True, cache=cache)
+    return out
+
+
+def build_cc(tools=None, outdir=None, edits=None, opt=True, cache=DEFAULT_CACHE):
+    """cc of 2.11BSD for the Z8001 (usr/src/bin/cc.c with -Dz8001), compiled with `tools` (default: stage 1) on the MUTOS
+    seed libc and linked with separate I and D -> path of outdir/cc"""
+    tools = tools or Toolset.stage1()
+    outdir = outdir or os.path.join(WORK, "stage1")
+    r = compile(os.path.join(env.ROOT, "usr", "src", "bin", "cc.c"), os.path.join(outdir, "obj-cc"), tools, opt=opt,
+                cache=cache, edits=edits, defines=["z8001"], includes=cpp_includes(tools))
+    out = os.path.join(outdir, "cc")
+    link([r.path], out, tools, separate=True, cache=cache)
+    return out
 
 
 def default_jobs():
@@ -487,13 +644,19 @@ def name_collisions(intermediates, length=NAME_LENGTH):
     return sorted((cut, sorted(full)) for cut, full in names.items() if len(full) > 1)
 
 
+def bootstrap_edits(tools, edits):
+    """a copy of `edits` without those that only the c0 of the seed needs, when tools.c0 is another one"""
+    seed = _sha_file(tools.c0) == SEED_SHA256["lib/c0"]
+    return {n: list(v) for n, v in edits.items() if seed or n not in SEED_C0_ONLY}
+
+
 def build_c0(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE, z8001=True):
     """c0 of 2.11BSD compiled with `tools` (default: seed) and linked with separate I and D -> path of outdir/c0.
     `edits` are further changes of the copied sources (used for the counter-checks of the tests); z8001=False builds the
     c0 that generates code for the PDP-11 (for comparisons)."""
     tools = tools or Toolset.seed()
     outdir = outdir or os.path.join(WORK, "stage1" if z8001 else "stage1-pdp11")
-    changes = {n: list(v) for n, v in BOOTSTRAP_EDITS.items()}
+    changes = bootstrap_edits(tools, BOOTSTRAP_EDITS)
     for n, v in list((edits or {}).items()) + ([] if z8001 else list(PDP11_EDITS.items())):
         changes.setdefault(n, []).extend(v)
     for name, c in changes.items():
@@ -535,7 +698,7 @@ def build_c1(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEF
     counter-checks of the tests)."""
     tools = tools or Toolset.seed()
     outdir = outdir or os.path.join(WORK, "stage1")
-    changes = {n: list(v) for n, v in C1_BOOTSTRAP_EDITS.items()}
+    changes = bootstrap_edits(tools, C1_BOOTSTRAP_EDITS)
     for n, v in (edits or {}).items():
         changes.setdefault(n, []).extend(v)
     for name, c in changes.items():
@@ -595,7 +758,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="tc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed")
-    for name in ("c0", "c1", "c2"):
+    for name in ("cpp", "c0", "c1", "c2"):
         p = sub.add_parser(name)
         p.add_argument("-j", type=int, dest="jobs")
     p = sub.add_parser("cc")
@@ -609,12 +772,16 @@ def main(argv=None):
     p.add_argument("-o", dest="out")
     p.add_argument("-j", type=int, dest="jobs")
     p.add_argument("--c0", help="c0 to use instead of the seed one (its output must fit the seed c1)")
-    p.add_argument("--stage1", action="store_true", help="c0, c1 and c2 of 2.11BSD")
+    p.add_argument("--stage1", action="store_true", help="cpp, c0, c1 and c2 of 2.11BSD")
     p.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "seed":
             print(Seed().directory())
+        elif a.cmd == "cpp":
+            path = build_cpp(jobs=a.jobs)
+            print(path)
+            print("cpp: text %d, data %d, bss %d bytes" % sizes(path), file=sys.stderr)
         elif a.cmd == "c0":
             path = build_c0(jobs=a.jobs)
             print(path)

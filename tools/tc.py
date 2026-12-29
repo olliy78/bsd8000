@@ -1,0 +1,507 @@
+"""Tool chain driver: the MUTOS 8000 compiler passes (the "seed tools") and our own passes, run on the host under m8krun.
+
+  python3 -I tools/tc.py seed                              unpack the seed tools, print their directory
+  python3 -I tools/tc.py c0                                build c0 of 2.11BSD with the seed tools (stage 1), print its path
+  python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] FILE...
+
+Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
+
+The passes and their command lines
+  cpp  cpp IN OUT [-DNAME] [-IDIR]        V7 cpp: 8 significant characters in macro names, no #elif, below 500 macros
+  c0   c0 [-u] SOURCE TEMP1 TEMP2 [-P] [-w]
+       (2.11BSD c00.c main)  TEMP1 gets the intermediate code; TEMP2 the string literals, which c1 reads after TEMP1.
+       -u: plain char is unsigned; -P: profiling; -w: no warnings; -V: accepted and ignored.  Messages go to stderr as
+       "file:line: text"; the exit status is 1 after an error.  c0 creates /tmp/proto.* for prototypes.
+  c1   c1 TEMP1 TEMP2 OUT.s
+  c2   c2 IN.s OUT.s                       optimizer (-O), by far the slowest pass
+  as   as -u -o OUT.o IN.s
+  ld   ld -X [-i] [-s] -o OUT crt0.o OBJ... libc.a      -i: separate I and D (magic E811)
+
+As a module
+  Seed().directory()                    the unpacked seed tools
+  Toolset.seed() / Toolset.stage1()     the set of passes in use; .replace(c0=path) swaps one pass
+  compile(source, outdir, tools, ...)   -> Result;  compile_many() in parallel;  link();  build_c0()
+  ToolError(passname, status, output)   every failure of a pass
+
+Note: the c0 of 2.11BSD writes an intermediate format that the seed c1 does not read; Toolset.stage1() is for running
+c0 (stop="c0") until c1 is extended (plan M0.4).
+
+Every pass runs in a private directory seen by the program as /w, with a private /tmp.  The source is copied there
+under its own name, with the .c and .h files beside it and the headers in its sys/, so messages name file and line of
+the original.  Include directories given with -I are copied too.  #include "../x.h" is not supported.  Results are cached in work/cache by a hash of everything a pass sees: the pass and m8krun binaries, the command
+line, the input files and (for cpp) the system headers.  BSD8000_CACHE names another cache directory, for example one
+shared by several worktrees."""
+import argparse
+import concurrent.futures
+import dataclasses
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "m8krun"))
+import env      # noqa: E402
+import m8krun   # noqa: E402
+
+WORK = os.path.join(env.ROOT, "work")
+CCOM = os.path.join(env.ROOT, "usr", "src", "lib", "ccom")
+MEMSET = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "compat-sys5", "memset.c")
+C0_MODULES = ("c00.c", "c01.c", "c02.c", "c03.c", "c04.c", "c05.c", "ansi.c")
+TIMEOUT = 900               # seconds for one pass
+
+SEED_SHA256 = {
+    "lib/cpp": "6d16e08c409258555e018f66e7a4ff641391f1cb75d6e9fd1bdd7c3885731df0",
+    "lib/c0": "1c7acb9c5150a1b4251133ee7c7e7a8275f86dcec874ea57ac0bff2d21eef579",
+    "lib/c1": "fab6f68a4a1062c0669ecbf291b95f2ef79a72269e8eb891531465096064af38",
+    "lib/c2": "06ca3e6ce7e1e0fa50253c39028a5689b051a941f274a7ccc26ca1c08a0c3e43",
+    "bin/as": "bf1156e7ef0bef1c38a5fdbbf56d6cb37f9bb18bed647af168c2b8747e83bb0a",
+    "bin/ld": "3d9daeae90f268a93cffe2ebbcc0271d4faf6e6e61f8cf368f860bbd385d4539",
+    "lib/crt0.o": "ba3a619d35fdfb18d7a80de62a6ea50611ea3a6f24949480b99f919c77ef049e",
+    "lib/libc.a": "59a489a5c84e5b8d13461d7e7d4016fded040453ddd05330633d93c5bcbd9cfd",
+}
+
+# Changes made to the COPY of a source that the seed compiler sees (the files in the tree stay as they are).  Each
+# text must occur exactly once, so a changed original is noticed.  See doc: both are needed to build stage 1.
+BOOTSTRAP_EDITS = {
+    "c00.c": [
+        # The seed c0 has no "unsigned long".  For a 32 bit x, (unsigned long)x > 32767 exactly when x > 32767 or x < 0.
+        ("if ((unsigned long)lcval > MAXINT)", "if (lcval > MAXINT || lcval < 0)"),
+        # getcc() reads the value of a one character constant from the low byte of cval, which is only right for the
+        # byte order of the PDP-11.  On the big endian Z8001 the character is in the first byte; 'a' would become 0.
+        # The obvious "cval = *(char *)&cval;" makes the seed c2 run for ever.  The shift gives the value of the first
+        # byte as an unsigned char, which is what char is in the seed compiler ('\\377' is 255).
+        ("\t\trealc = cval;\n\t\tcval = realc;", "\t\tcval = (cval >> 8) & 0377;"),
+    ],
+}
+
+
+class ToolError(Exception):
+    """A pass failed: passname, exit status (None: no run or timeout), output of the pass."""
+
+    def __init__(self, passname, status, output, source=None):
+        self.passname, self.status, self.output, self.source = passname, status, output, source
+        super().__init__("%s%s failed (status %s): %s" % (passname, " on %s" % source if source else "", status,
+                                                          output.strip()))
+
+
+def _sha_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 16), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _write_atomic(path, data, mode=0o644):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def _tree(directory, keep):
+    """-> {relative name: bytes} of the files below `directory` for which keep(relative name) is true."""
+    out = {}
+    for top, dirs, names in os.walk(directory):
+        dirs.sort()
+        for n in sorted(names):
+            path = os.path.join(top, n)
+            rel = os.path.relpath(path, directory)
+            if os.path.isfile(path) and keep(rel):
+                out[rel] = _read(path)
+    return out
+
+
+class Seed:
+    """The seed tools, unpacked once from the usr disk into work/seed."""
+
+    def __init__(self, directory=None):
+        self.path = directory or os.path.join(WORK, "seed")
+
+    def _good(self):
+        return all(os.path.isfile(os.path.join(self.path, n)) and _sha_file(os.path.join(self.path, n)) == s
+                   for n, s in SEED_SHA256.items())
+
+    def directory(self):
+        if self._good():
+            return self.path
+        disk, tool = env.seed_disk(), env.disktool()
+        parent = os.path.dirname(self.path)
+        os.makedirs(parent, exist_ok=True)
+        tmp = tempfile.mkdtemp(dir=parent, prefix="seed.tmp.")
+        try:
+            r = subprocess.run([tool, "get", disk, "bin/*", "include/*", "lib/*", "--to", tmp], capture_output=True)
+            if r.returncode:
+                raise ToolError("k1520disktool", r.returncode, r.stderr.decode("latin-1"), disk)
+            for top, _, names in os.walk(tmp):
+                for n in names:
+                    if n.endswith(".fileinfo"):
+                        os.unlink(os.path.join(top, n))
+            for name, want in SEED_SHA256.items():
+                path = os.path.join(tmp, name)
+                got = _sha_file(path) if os.path.isfile(path) else "missing"
+                if got != want:
+                    raise ToolError("seed", None, "%s from %s has sha256 %s, expected %s" % (name, disk, got, want))
+                os.chmod(path, 0o755)
+            os.chmod(tmp, 0o755)
+            for _ in range(3):
+                try:
+                    os.rename(tmp, self.path)
+                    return self.path
+                except OSError:                 # somebody else was faster, or a damaged directory is in the way
+                    if self._good():
+                        return self.path
+                    old = tempfile.mkdtemp(dir=parent, prefix="seed.old.")
+                    try:
+                        os.rename(self.path, old)
+                    except OSError:
+                        pass
+                    shutil.rmtree(old, ignore_errors=True)
+            raise ToolError("seed", None, "cannot install the seed tools in " + self.path)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+@dataclasses.dataclass(frozen=True)
+class Toolset:
+    """Host paths of the passes and libraries; `include` is the directory the guest sees as /usr/include."""
+    cpp: str
+    c0: str
+    c1: str
+    c2: str
+    as_: str
+    ld: str
+    crt0: str
+    libc: str
+    include: str
+
+    @classmethod
+    def seed(cls, seed=None):
+        d = (seed or Seed()).directory()
+        j = lambda n: os.path.join(d, n)
+        return cls(cpp=j("lib/cpp"), c0=j("lib/c0"), c1=j("lib/c1"), c2=j("lib/c2"), as_=j("bin/as"), ld=j("bin/ld"),
+                   crt0=j("lib/crt0.o"), libc=j("lib/libc.a"), include=j("include"))
+
+    @classmethod
+    def stage1(cls, **kw):
+        t = cls.seed()
+        return t.replace(c0=build_c0(t, **kw))
+
+    def replace(self, **kw):
+        return dataclasses.replace(self, **kw)
+
+
+class Cache:
+    """One directory per result, created by rename.  `log` records (pass, hit) for tests and diagnostics."""
+
+    def __init__(self, directory=None):
+        self.path = directory or os.environ.get("BSD8000_CACHE") or os.path.join(WORK, "cache")
+        self.log = []
+        self.lock = threading.Lock()
+
+    def _dir(self, key):
+        return os.path.join(self.path, key[:2], key)
+
+    def get(self, key, outputs):
+        d = self._dir(key)
+        try:
+            return {n: _read(os.path.join(d, n)) for n in outputs}, _read(os.path.join(d, "messages")).decode("latin-1")
+        except OSError:
+            return None
+
+    def put(self, key, files, messages):
+        d = self._dir(key)
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        tmp = tempfile.mkdtemp(dir=os.path.dirname(d), prefix="tmp.")
+        for n, data in list(files.items()) + [("messages", messages.encode("latin-1"))]:
+            with open(os.path.join(tmp, n), "wb") as f:
+                f.write(data)
+        try:
+            os.rename(tmp, d)
+        except OSError:                 # a parallel caller stored the same result
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def note(self, passname, hit):
+        with self.lock:
+            self.log.append((passname, hit))
+
+
+DEFAULT_CACHE = Cache()
+
+
+def run_guest(program, args, cwd, include=None, timeout=TIMEOUT):
+    """Run a Z8001 program under m8krun with `cwd` as /w -> (status, output).  Programs with separate I and D (E811,
+    E831) run with the memory model of the EM1024, all others (the seed tools) with that of the EM256."""
+    with open(program, "rb") as f:
+        magic = f.read(2)
+    cmd = [m8krun.program()]
+    if magic not in (b"\xe8\x11", b"\xe8\x31"):
+        cmd.append("--em256")
+    cmd += ["-m", "/w=" + os.path.abspath(cwd)]
+    if include:
+        cmd += ["-m", "/usr/include=" + os.path.abspath(include)]
+    cmd += ["--", os.path.abspath(program)] + list(args)
+    with tempfile.TemporaryFile() as out:
+        # in the process group of the caller: a signal to the group (Ctrl-C, timeout(1)) reaches the guest too
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            status = p.wait(timeout)
+        except subprocess.TimeoutExpired:
+            status = None
+        finally:
+            if p.poll() is None:
+                p.terminate()               # m8krun passes this on to the guest processes and kills what stays
+                try:
+                    p.wait(15)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait()
+        out.seek(0)
+        text = out.read(1 << 20).decode("latin-1")
+    if status is None:
+        text += "\ntimeout after %d s" % timeout
+    return status, text
+
+
+def _step(passname, program, args, files, outputs, cache, include=None, source=None):
+    """Run one pass on `files` ({name: bytes}) -> ({output name: bytes}, messages)."""
+    key = None
+    if cache is not None:
+        system = _tree(include, lambda n: True) if include else {}
+        key = _sha(json.dumps([passname, _sha_file(program), _sha_file(m8krun.program()), list(args), list(outputs),
+                               [(n, _sha(files[n])) for n in sorted(files)],
+                               [(n, _sha(system[n])) for n in sorted(system)]]).encode())
+        found = cache.get(key, outputs)
+        cache.note(passname, found is not None)
+        if found:
+            return found
+    os.makedirs(os.path.join(WORK, "tmp"), exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=os.path.join(WORK, "tmp")) as d:
+        for name, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+            with open(os.path.join(d, name), "wb") as f:
+                f.write(data)
+        status, messages = run_guest(program, args, d, include)
+        if status != 0:
+            raise ToolError(passname, status, messages, source)
+        result = {}
+        for name in outputs:
+            path = os.path.join(d, name)
+            if not os.path.isfile(path):
+                raise ToolError(passname, status, "no output file %s\n%s" % (name, messages), source)
+            result[name] = _read(path)
+    if cache is not None:
+        cache.put(key, result, messages)
+    return result, messages
+
+
+def _edit(files, edits):
+    for name, changes in edits.items():
+        if name not in files:
+            continue
+        for old, new in changes:
+            count = files[name].count(old.encode("latin-1"))
+            if count != 1:
+                raise ToolError("bootstrap edit", None, "%s: text to replace found %d times, not once: %r" % (name, count, old))
+            files[name] = files[name].replace(old.encode("latin-1"), new.encode("latin-1"))
+
+
+def _guest_name(path, suffix):
+    """the own file name if the guest can hold it (14 characters), else a short one"""
+    n = os.path.basename(path)
+    return n if len(n) <= 14 else "src" + suffix
+
+
+@dataclasses.dataclass
+class Result:
+    path: str               # the file produced (for stop="c0": the first temporary file)
+    messages: str           # output of all passes (warnings)
+    strings: str = None     # stop="c0": the second temporary file
+
+
+def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop="o", edits=None, c0_options=(),
+            cache=DEFAULT_CACHE):
+    """Compile SOURCE (.c or .s) into `outdir`.  stop: "i" preprocess, "c0" first pass only (NAME.t1, NAME.t2),
+    "s" assembler, "o" object.  `edits` maps a file name to [(old, new)] changes of the copy the passes see."""
+    tools = tools or Toolset.seed()
+    stem, suffix = os.path.splitext(os.path.basename(source))
+    out = lambda ext: os.path.join(outdir, stem + ext)
+    messages = []
+
+    def step(passname, program, args, files, outputs, include=None):
+        result, text = _step(passname, program, args, files, outputs, cache, include, source)
+        messages.append(text)
+        return result
+
+    if suffix == ".s":
+        if stop not in ("o", "s"):
+            raise ToolError("driver", None, "stop=%r does not apply to assembler input" % stop, source)
+        text = _read(source)
+    else:
+        name = _guest_name(source, ".c")
+        here = os.path.dirname(os.path.abspath(source))
+        files = {n: _read(os.path.join(here, n)) for n in sorted(os.listdir(here))
+                 if n.endswith((".c", ".h")) and len(n) <= 64 and os.path.isfile(os.path.join(here, n))}
+        for n, d in _tree(os.path.join(here, "sys"), lambda n: n.endswith(".h")).items():
+            files["sys/" + n] = d
+        files[name] = _read(source)
+        args = [name, "out.i"] + ["-D" + d for d in defines] + ["-I."]
+        for k, directory in enumerate(includes):
+            if not os.path.isdir(directory):
+                raise ToolError("driver", None, "no include directory " + directory, source)
+            for n, d in _tree(directory, lambda n: n.endswith(".h")).items():
+                files["i%d/%s" % (k, n)] = d
+            args.append("-Ii%d" % k)
+        if edits:
+            _edit(files, edits)
+        text = step("cpp", tools.cpp, args, files, ["out.i"], tools.include)["out.i"]
+        if stop == "i":
+            _write_atomic(out(".i"), text)
+            return Result(out(".i"), "".join(messages))
+        # c0 gets the name of the .i file only for its messages before the first line marker
+        r = step("c0", tools.c0, ["q.i", "t1", "t2"] + list(c0_options), {"q.i": text}, ["t1", "t2"])
+        if stop == "c0":
+            _write_atomic(out(".t1"), r["t1"])
+            _write_atomic(out(".t2"), r["t2"])
+            return Result(out(".t1"), "".join(messages), out(".t2"))
+        text = step("c1", tools.c1, ["t1", "t2", "q.s"], r, ["q.s"])["q.s"]
+        if opt:
+            text = step("c2", tools.c2, ["q.s", "o.s"], {"q.s": text}, ["o.s"])["o.s"]
+    if stop == "s":
+        _write_atomic(out(".s"), text)
+        return Result(out(".s"), "".join(messages))
+    obj = step("as", tools.as_, ["-u", "-o", "a.o", "a.s"], {"a.s": text}, ["a.o"])["a.o"]
+    _write_atomic(out(".o"), obj)
+    return Result(out(".o"), "".join(messages))
+
+
+def default_jobs():
+    return min(4, os.cpu_count() or 1)
+
+
+def compile_many(sources, outdir, tools=None, jobs=None, **kw):
+    """compile() of independent sources in parallel -> [Result] in the order of `sources`."""
+    tools = tools or Toolset.seed()
+    with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
+        futures = [pool.submit(compile, s, outdir, tools, **kw) for s in sources]
+        return [f.result() for f in futures]
+
+
+def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CACHE):
+    """Link OBJECTS (.o and .a, in this order) with crt0 and libc into OUT."""
+    tools = tools or Toolset.seed()
+    files = {"crt0.o": _read(tools.crt0), "libc.a": _read(tools.libc)}
+    names = []
+    for k, path in enumerate(objects):
+        n = _guest_name(path, ".o")
+        if n in files:
+            n = "%d%s" % (k, os.path.splitext(path)[1])
+        files[n] = _read(path)
+        names.append(n)
+    args = ["-X"] + (["-i"] if separate else []) + (["-s"] if strip else []) + ["-o", "a.out", "crt0.o"] + names + ["libc.a"]
+    result, messages = _step("ld", tools.ld, args, files, ["a.out"], cache, source=out)
+    if "ndefined" in messages:
+        raise ToolError("ld", 0, messages, out)
+    _write_atomic(out, result["a.out"], 0o755)
+    return Result(out, messages)
+
+
+def sizes(program):
+    """-> (text, data, bss) from the a.out header."""
+    head = _read(program)[:8]
+    return tuple(int.from_bytes(head[i:i + 2], "big") for i in (2, 4, 6))
+
+
+def build_c0(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE):
+    """c0 of 2.11BSD compiled with `tools` (default: seed) and linked with separate I and D -> path of outdir/c0.
+    `edits` are further changes of the copied sources (used for the counter-checks of the tests)."""
+    tools = tools or Toolset.seed()
+    outdir = outdir or os.path.join(WORK, "stage1")
+    changes = {n: list(v) for n, v in BOOTSTRAP_EDITS.items()}
+    for n, v in (edits or {}).items():
+        changes.setdefault(n, []).extend(v)
+    for name, c in changes.items():
+        path = os.path.join(CCOM, name)
+        _edit({name: _read(path)}, {name: c})       # fail at once, also for a file that is not a module
+    objects = os.path.join(outdir, "obj")
+    results = compile_many([os.path.join(CCOM, m) for m in C0_MODULES] + [MEMSET], objects, tools, jobs=jobs, opt=opt,
+                           edits=changes, cache=cache)
+    out = os.path.join(outdir, "c0")
+    link([r.path for r in results], out, tools, separate=True, cache=cache)
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="tc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("seed")
+    p = sub.add_parser("c0")
+    p.add_argument("-j", type=int, dest="jobs")
+    p = sub.add_parser("cc")
+    p.add_argument("-O", action="store_true", dest="opt")
+    g = p.add_mutually_exclusive_group()
+    for flag, stop in (("-E", "i"), ("-S", "s"), ("-c", "o")):
+        g.add_argument(flag, action="store_const", const=stop, dest="stop")
+    p.add_argument("-i", action="store_true", dest="separate", help="separate I and D")
+    p.add_argument("-D", action="append", default=[], dest="defines")
+    p.add_argument("-I", action="append", default=[], dest="includes")
+    p.add_argument("-o", dest="out")
+    p.add_argument("-j", type=int, dest="jobs")
+    p.add_argument("--c0", help="c0 to use instead of the seed one (its output must fit the seed c1)")
+    p.add_argument("files", nargs="+")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "seed":
+            print(Seed().directory())
+        elif a.cmd == "c0":
+            path = build_c0(jobs=a.jobs)
+            print(path)
+            print("c0: text %d, data %d, bss %d bytes" % sizes(path), file=sys.stderr)
+        else:
+            tools = Toolset.seed()
+            if a.c0:
+                tools = tools.replace(c0=os.path.abspath(a.c0))
+            if a.out and a.stop and len(a.files) > 1:
+                ap.error("-o with -E, -S or -c takes one file")
+            os.makedirs(os.path.join(WORK, "tmp"), exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=os.path.join(WORK, "tmp")) as tmp:
+                outdir = tmp if a.out or not a.stop else os.getcwd()
+                objects = [f for f in a.files if f.endswith((".o", ".a"))] if not a.stop else []
+                results = compile_many([f for f in a.files if f not in objects], outdir, tools, jobs=a.jobs, opt=a.opt,
+                                       defines=a.defines, includes=a.includes, stop=a.stop or "o")
+                for r in results:
+                    sys.stderr.write(r.messages)
+                if not a.stop:
+                    made = iter(results)
+                    ordered = [f if f in objects else next(made).path for f in a.files]
+                    link(ordered, os.path.abspath(a.out or "a.out"), tools, separate=a.separate)
+                elif a.out:
+                    _write_atomic(os.path.abspath(a.out), _read(results[0].path))
+    except env.Missing as e:
+        print("skipped: %s" % e, file=sys.stderr)
+        return env.SKIP
+    except (ToolError, m8krun.BuildError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

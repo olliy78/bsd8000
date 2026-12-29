@@ -1,0 +1,1 @@
+# Skips that ./mk regress accepts: "test id or part of it  # reason".  Empty: every skip is a failure.

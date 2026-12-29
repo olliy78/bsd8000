@@ -1,0 +1,2 @@
+# Original files (usr/, sys/, VERSION) that differ from the tag pl500: one path per line, modified or deleted files.
+# New files are not listed.  Checked by tests/test_changed_files.py.

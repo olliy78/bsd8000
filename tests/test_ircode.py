@@ -78,6 +78,6 @@ def test_binary_flag_of_both_passes_agrees():
 def test_real_output(stage1, tmp_path, path):
     r = tc.compile(path, str(tmp_path), stage1, stop="c0", includes=[tc.CCOM])
     code, strings = (ircode.decode(d) for d in c0util.code(r))
-    assert any(x[0] == "RLABEL" for x in code)
+    assert any(x[0] in ("RLABEL", "NLABEL") for x in code)          # c05.c has only data, no function
     assert {x[0] for x in strings} <= {"LABEL", "BDATA", "EOFC"}
     assert any(x[0] == "SAVE" for x in code) or not any(x[0] == "RETRN" for x in code)

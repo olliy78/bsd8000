@@ -150,6 +150,13 @@ def test_bootstrap_edit_must_match_once():
     assert files["f.c"] == b"x cd y"
 
 
+def test_bootstrap_edits_of_the_seed_compiler_only(seed, stage1):
+    assert set(tc.bootstrap_edits(seed, tc.BOOTSTRAP_EDITS)) == {"c00.c"}
+    assert set(tc.bootstrap_edits(seed, tc.C1_BOOTSTRAP_EDITS)) == {"c1.h", "c11.c", "c12.c"}
+    assert tc.bootstrap_edits(stage1, tc.BOOTSTRAP_EDITS) == {}
+    assert set(tc.bootstrap_edits(stage1, tc.C1_BOOTSTRAP_EDITS)) == {"c1.h", "c12.c"}
+
+
 def test_bootstrap_edits_apply_to_the_tree():
     """the originals still contain each replaced text exactly once"""
     for name, changes in tc.BOOTSTRAP_EDITS.items():

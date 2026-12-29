@@ -34,6 +34,13 @@ static	char	sccsid[] = "@(#)cpp.h	1.1 (2.11BSD) 2025/8/29";
 
 typedef unsigned char usch;
 
+#ifdef z8001
+/* equal to include() in the 7 characters that as and ld keep (until M1.1) */
+#define	include_next	incnext
+/* and the variable warnings to the function warning() */
+#define	warnings	nwarnings
+#endif
+
 extern	int	trulvl;
 extern	int	flslvl;
 extern	int	elflvl;

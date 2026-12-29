@@ -1,7 +1,7 @@
 # Size of the 2.11BSD kernel on the Z8001 (M0.6, M0.7)
 
 *Measured* 2026-12-29 with `tools/kprobe.py`: 68 C files of `sys/sys` and `sys/pdp`, configuration GENERIC, without network, quotas,
-pseudo-terminals and drivers; `c1` of M0.4.  Preprocessed with the host's `cpp` until M1.0.  Nothing has been linked or run.
+pseudo-terminals and drivers; `c1` of M0.4.  Preprocessed with the `cpp` of M1.0; the one of the host gives the same.  Nothing has been linked or run.
 
 ## Text
 

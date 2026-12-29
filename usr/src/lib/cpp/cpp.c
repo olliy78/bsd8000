@@ -345,6 +345,14 @@ main(int argc, char **argv)
 	bsheap(fb, "#define unix 1\n"); /* XXX go away */
 	addidir("/usr/include", &incdir[SYSINC]);
 #endif
+#ifdef z8001
+	bsheap(fb, "#define __BSD2_11__ 1\n");
+	bsheap(fb, "#define BSD2_11 1\n");
+	bsheap(fb, "#define __z8001__ 1\n");
+	bsheap(fb, "#define z8001 1\n");
+	bsheap(fb, "#define unix 1\n"); /* XXX go away */
+	addidir("/usr/include", &incdir[SYSINC]);
+#endif
 
 	if	(tflag == 0)
 		{
@@ -386,7 +394,12 @@ main(int argc, char **argv)
 
 	if (argc == 2) {
 		close(1);
+#ifdef z8001
+		/* the V7 open() of the seed libc cannot create a file */
+		if (creat(argv[1], 0600) < 0)
+#else
 		if (open(argv[1], O_WRONLY|O_CREAT, 0600) < 0)
+#endif
 			error("Can't creat %s", argv[1]);
 	}
 	istty = isatty(1);
@@ -764,7 +777,15 @@ line(void)
 		goto bad;
 
 out:	ifiles->lineno = ln;
+#ifdef z8001
+	/*
+	 * The newline of the directive ends the marker line.  A second one
+	 * would give the next line the number ln + 1 in c0.
+	 */
+	prtline(0);
+#else
 	prtline(1);
+#endif
 	ifiles->idx = oidx;
 	ifiles->lineno--;
 	bufree(ob);
@@ -2608,7 +2629,7 @@ struct tree {
 };
 
 #define BITNO(x)		((x) & ~(LEFT_IS_LEAF|RIGHT_IS_LEAF))
-#ifdef pdp11
+#if defined(pdp11) || defined(z8001)		/* 16 bit int */
 #define LEFT_IS_LEAF		0x8000
 #define RIGHT_IS_LEAF		0x4000
 #else

@@ -915,7 +915,12 @@ pushfile(const usch *file, const usch *fn, int idx, void *incs)
 		ic->orgfn = ic->fname = (const usch *)"<stdin>";
 	}
 #if LIBVMF
+#ifdef z8001
+	/* the buffer of the command line, where -i includes from, has no segment */
+	if (ifiles && ifiles->vseg) {
+#else
 	if (ifiles) {
+#endif
 		vmmodify(ifiles->vseg);
 		vmunlock(ifiles->vseg);
 	}
@@ -944,7 +949,11 @@ pushfile(const usch *file, const usch *fn, int idx, void *incs)
 	vmmodify(ic->vseg);
 	vmunlock(ic->vseg);
 	ic->ib->ro = 1; /* XXX no free */
+#ifdef z8001
+	if (ifiles && ifiles->vseg) {
+#else
 	if (ifiles) {
+#endif
 		ifiles->vseg = vmmapseg(&ibspc, inclevel);
 		vmlock(ifiles->vseg);
 

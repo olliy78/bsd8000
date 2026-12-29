@@ -67,18 +67,20 @@ SEED_SHA256 = {
 }
 
 # Changes made to the COPY of a source that the seed compiler sees (the files in the tree stay as they are).  Each
-# text must occur exactly once, so a changed original is noticed.  See doc: both are needed to build stage 1.
+# text must occur exactly once, so a changed original is noticed.  See doc: needed to build stage 1.
 BOOTSTRAP_EDITS = {
     "c00.c": [
         # The seed c0 has no "unsigned long".  For a 32 bit x, (unsigned long)x > 32767 exactly when x > 32767 or x < 0.
         ("if ((unsigned long)lcval > MAXINT)", "if (lcval > MAXINT || lcval < 0)"),
-        # getcc() reads the value of a one character constant from the low byte of cval, which is only right for the
-        # byte order of the PDP-11.  On the big endian Z8001 the character is in the first byte; 'a' would become 0.
-        # The obvious "cval = *(char *)&cval;" makes the seed c2 run for ever.  The shift gives the value of the first
-        # byte as an unsigned char, which is what char is in the seed compiler ('\\377' is 255).
-        ("\t\trealc = cval;\n\t\tcval = realc;", "\t\tcval = (cval >> 8) & 0377;"),
     ],
 }
+
+
+# Only for the c0 without -Dz8001, which the tests compare with the one for the Z8001:
+# getcc() reads the value of a one character constant from the low byte of cval through a char, which is right only for
+# the byte order and the signed char of the PDP-11.  (A cval = *(char *)&cval makes the seed c2 run for ever.)
+PDP11_EDITS = {"c00.c": [("\t\trealc = cval;\n\t\tcval = realc;",
+                          "\t\tcval = (cval >> 8) & 0377;\n\t\tif (cval & 0200) cval |= 0177400;")]}
 
 
 class ToolError(Exception):
@@ -429,20 +431,21 @@ def sizes(program):
     return tuple(int.from_bytes(head[i:i + 2], "big") for i in (2, 4, 6))
 
 
-def build_c0(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE):
+def build_c0(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE, z8001=True):
     """c0 of 2.11BSD compiled with `tools` (default: seed) and linked with separate I and D -> path of outdir/c0.
-    `edits` are further changes of the copied sources (used for the counter-checks of the tests)."""
+    `edits` are further changes of the copied sources (used for the counter-checks of the tests); z8001=False builds the
+    c0 that generates code for the PDP-11 (for comparisons)."""
     tools = tools or Toolset.seed()
-    outdir = outdir or os.path.join(WORK, "stage1")
+    outdir = outdir or os.path.join(WORK, "stage1" if z8001 else "stage1-pdp11")
     changes = {n: list(v) for n, v in BOOTSTRAP_EDITS.items()}
-    for n, v in (edits or {}).items():
+    for n, v in list((edits or {}).items()) + ([] if z8001 else list(PDP11_EDITS.items())):
         changes.setdefault(n, []).extend(v)
     for name, c in changes.items():
         path = os.path.join(CCOM, name)
         _edit({name: _read(path)}, {name: c})       # fail at once, also for a file that is not a module
     objects = os.path.join(outdir, "obj")
     results = compile_many([os.path.join(CCOM, m) for m in C0_MODULES] + [MEMSET], objects, tools, jobs=jobs, opt=opt,
-                           edits=changes, cache=cache)
+                           edits=changes, cache=cache, defines=["z8001"] if z8001 else [])
     out = os.path.join(outdir, "c0")
     link([r.path for r in results], out, tools, separate=True, cache=cache)
     return out

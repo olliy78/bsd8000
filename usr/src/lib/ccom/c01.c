@@ -194,9 +194,12 @@ build(op)
 		*cp++ = block(PLUS, t, p2->t.subsp, p2->t.strp,
 		   p1, cblock(p2->t.tr1->n.hoffset));
 		build(STAR);
-		if (p2->t.tr1->n.hflag&FFIELD)
+		if (p2->t.tr1->n.hflag&FFIELD) {
+			/* not *cp++ = block(... *--cp ...): order undefined */
+			p1 = *--cp;
 			*cp++ = block(FSEL, UNSIGN, (int *)NULL, (union str *)NULL, 
-			    *--cp, p2->t.tr1->n.hstrp);
+			    p1, p2->t.tr1->n.hstrp);
+		}
 		return;
 	}
 	if ((dope&LVALUE)!=0)

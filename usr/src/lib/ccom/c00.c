@@ -100,7 +100,12 @@ char	*argv[];
 	 * Overlays: allow an extra word on the stack for
 	 * each stack from to store the overlay number.
 	 */
+#ifdef z8001
+	/* csv saves r8 to r13 below the frame pointer */
+	STAUTO = -12;
+#else
 	STAUTO = -8;
+#endif
 	while (argc>4) {
 		switch (argv[4][1]) {
 		case 'P':
@@ -545,6 +550,24 @@ more:	while ((c = mapch('"')) >= 0) {
 getcc()
 {
 	register int c, cc;
+#ifdef z8001
+	/*
+	 * The same values as on the PDP-11: the first character is in
+	 * the low byte, a single one is sign extended.
+	 */
+	cval = 0;
+	cc = 0;
+	while((c=mapch('\'')) >= 0) {
+		c &= 0377;
+		if (cc < LNCPW)
+			cval |= cc ? c<<8 : c;
+		cc++;
+	}
+	if (cc>LNCPW)
+		error("Long character constant");
+	if (cc==1 && cval&0200)
+		cval |= 0177400;
+#else
 	register char *ccp;
 	char realc;
 
@@ -560,6 +583,7 @@ getcc()
 		realc = cval;
 		cval = realc;
 	}
+#endif
 	return(CON);
 }
 

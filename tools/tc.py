@@ -364,7 +364,7 @@ class Result:
 
 def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop="o", edits=None, c0_options=(),
             cache=DEFAULT_CACHE):
-    """Compile SOURCE (.c or .s) into `outdir`.  stop: "i" preprocess, "c0" first pass only (NAME.t1, NAME.t2),
+    """Compile SOURCE (.c, .i: preprocessed C, or .s) into `outdir`.  stop: "i" preprocess, "c0" first pass only (NAME.t1, NAME.t2),
     "s" assembler, "o" object.  `edits` maps a file name to [(old, new)] changes of the copy the passes see."""
     tools = tools or Toolset.seed()
     stem, suffix = os.path.splitext(os.path.basename(source))
@@ -376,28 +376,31 @@ def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop
         messages.append(text)
         return result
 
-    if suffix == ".s":
+    if suffix == ".s":                          # assembler; .i below: already preprocessed C
         if stop not in ("o", "s"):
             raise ToolError("driver", None, "stop=%r does not apply to assembler input" % stop, source)
         text = _read(source)
     else:
-        name = _guest_name(source, ".c")
-        here = os.path.dirname(os.path.abspath(source))
-        files = {n: _read(os.path.join(here, n)) for n in sorted(os.listdir(here))
-                 if n.endswith((".c", ".h")) and len(n) <= 64 and os.path.isfile(os.path.join(here, n))}
-        for n, d in _tree(os.path.join(here, "sys"), lambda n: n.endswith(".h")).items():
-            files["sys/" + n] = d
-        files[name] = _read(source)
-        args = [name, "out.i"] + ["-D" + d for d in defines] + ["-I."]
-        for k, directory in enumerate(includes):
-            if not os.path.isdir(directory):
-                raise ToolError("driver", None, "no include directory " + directory, source)
-            for n, d in _tree(directory, lambda n: n.endswith(".h")).items():
-                files["i%d/%s" % (k, n)] = d
-            args.append("-Ii%d" % k)
-        if edits:
-            _edit(files, edits)
-        text = step("cpp", tools.cpp, args, files, ["out.i"], tools.include)["out.i"]
+        if suffix == ".i":
+            text = _read(source)
+        else:
+            name = _guest_name(source, ".c")
+            here = os.path.dirname(os.path.abspath(source))
+            files = {n: _read(os.path.join(here, n)) for n in sorted(os.listdir(here))
+                     if n.endswith((".c", ".h")) and len(n) <= 64 and os.path.isfile(os.path.join(here, n))}
+            for n, d in _tree(os.path.join(here, "sys"), lambda n: n.endswith(".h")).items():
+                files["sys/" + n] = d
+            files[name] = _read(source)
+            args = [name, "out.i"] + ["-D" + d for d in defines] + ["-I."]
+            for k, directory in enumerate(includes):
+                if not os.path.isdir(directory):
+                    raise ToolError("driver", None, "no include directory " + directory, source)
+                for n, d in _tree(directory, lambda n: n.endswith(".h")).items():
+                    files["i%d/%s" % (k, n)] = d
+                args.append("-Ii%d" % k)
+            if edits:
+                _edit(files, edits)
+            text = step("cpp", tools.cpp, args, files, ["out.i"], tools.include)["out.i"]
         if stop == "i":
             _write_atomic(out(".i"), text)
             return Result(out(".i"), "".join(messages))
@@ -562,7 +565,7 @@ def build_c1(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEF
 
 
 def build_c2(tools=None, outdir=None, edits=None, jobs=None, opt=False, cache=DEFAULT_CACHE):
-    """c2 for the Z8001 (usr/src/lib/c2: c20.c with -Dz8001 and z8001/c21.c) compiled with `tools` (default: seed; by
+    """c2 for the Z8001 (usr/src/lib/c2: c20.c with -Dz8001 and z8001/c21.c, c22.c) compiled with `tools` (default: seed; by
     default without the optimizer) and linked with separate I and D -> path of outdir/c2.  `edits` maps a file name
     relative to c2 ("c20.c", "c2.h", "z8001/c21.c") to [(old, new)] changes of the copy that is compiled."""
     tools = tools or Toolset.seed()

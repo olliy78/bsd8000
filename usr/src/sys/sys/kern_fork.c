@@ -72,7 +72,7 @@ fork1(isvfork)
 	p1 = u.u_procp;
 	if (newproc(isvfork)) {
 		u.u_r.r_val1 = p1->p_pid;
-#ifndef pdp11
+#if !defined(pdp11) && !defined(z8001)
 		u.u_r.r_val2 = 1;  /* child */
 #endif
 		u.u_start = time.tv_sec;
@@ -85,7 +85,7 @@ fork1(isvfork)
 	u.u_r.r_val1 = p2->p_pid;
 
 out:
-#ifdef pdp11			/* see libc/pdp/sys/fork.s */
+#if defined(pdp11) || defined(z8001)	/* see libc/pdp/sys/fork.s */
 	u.u_ar0[R7] += NBPW;
 #else
 	u.u_r.r_val2 = 0;

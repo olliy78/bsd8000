@@ -29,7 +29,8 @@ c0 (stop="c0") until c1 is extended (plan M0.4).
 Every pass runs in a private directory seen by the program as /w, with a private /tmp.  The source is copied there
 under its own name, with the .c and .h files beside it and the headers in its sys/, so messages name file and line of
 the original.  Include directories given with -I are copied too.  #include "../x.h" is not supported.  Results are cached in work/cache by a hash of everything a pass sees: the pass and m8krun binaries, the command
-line, the input files and (for cpp) the system headers."""
+line, the input files and (for cpp) the system headers.  BSD8000_CACHE names another cache directory, for example one
+shared by several worktrees."""
 import argparse
 import concurrent.futures
 import dataclasses
@@ -211,7 +212,7 @@ class Cache:
     """One directory per result, created by rename.  `log` records (pass, hit) for tests and diagnostics."""
 
     def __init__(self, directory=None):
-        self.path = directory or os.path.join(WORK, "cache")
+        self.path = directory or os.environ.get("BSD8000_CACHE") or os.path.join(WORK, "cache")
         self.log = []
         self.lock = threading.Lock()
 

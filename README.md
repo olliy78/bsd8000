@@ -5,8 +5,8 @@ the robotron A5120.16 with the EM1024 board, which has a custom paged MMU
 (4 KB pages, separate instruction and data spaces, up to 4 MB of memory).
 
 **Status:** nothing runs yet.  The tree holds the unmodified sources of 2.11BSD
-patch level 500 (PDP-11); no code has been ported so far.  Next is milestone M0,
-a compiler probe on the host.
+patch level 500 (PDP-11).  Milestone M0, a compiler probe on the host, is in
+progress; its state is in the plan.
 
 ## Goal
 
@@ -31,10 +31,18 @@ The way there, with milestones and risks: [doc/plan.md](doc/plan.md).
 | `usr/include` | installed headers (mostly links into the kernel tree) |
 | `sys` | link to `usr/src/sys`, as `/sys` on a running system |
 | `VERSION` | version file of 2.11BSD |
-| `doc`, `tools` | documentation and host tools of this project |
+| `doc`, `tools`, `tests` | documentation, host tools and tests of this project |
+| `mk` | entry point: `./mk test`, `./mk regress` |
 
 How the sources were imported, and what was left out:
 [doc/import_pl500.md](doc/import_pl500.md).
+
+## Building and testing
+
+Needs Linux with Python 3, pytest, a C++ compiler, and the emulator project
+beside this one (or its path in `K1520EMU`).  The compiler passes run as Z8001
+programs on the host under `tools/m8krun`; the first ones come from the
+MUTOS 8000 disk of the emulator project.
 
 ## Rules
 

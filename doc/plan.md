@@ -95,6 +95,8 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 | M1.2 | Runtime helpers: long and unsigned long arithmetic, shifts, `csv`/`cret`, overlay thunks. | each helper against host arithmetic, edge values and random values | programs using them under `m8krun` | open |
 | M1.3 | Kernel link in `ld`: base and overlays, map file, a check for calls that would leave an overlay from interrupt level. | overlay map, forbidden calls, overflow of base, overlay and data | overlaid program under `m8krun` | open |
 | M1.4 | One command builds the tool chain; output identical on repeated builds. | - | two builds in different directories are identical | open |
+| M1.5 | `m8krun` with the system calls of 2.11BSD as a second interface beside that of MUTOS (`--abi bsd`): numbers, argument passing and error return of the port, long names, variable directory entries, `stat` of PL500, `sigaction` signals, `select`, `vfork`, `wait4`, sessions of a terminal as far as `csh` needs them. The part of M2.4 that fixes the system call interface is decided first. Added on 2026-12-29. | every number of `init_sysent.c` is implemented or listed with the error it returns (script); structure layouts against the PL500 headers as compiled by our compiler | one program per call with one error case; the same programs are run on the kernel in M4 and must print the same | open |
+| M1.6 | libc of PL500 for the Z8001, brought forward from M4.1: call stubs, `crt0`, `setjmp`, signal trampoline, C versions of the PDP-11 assembler routines | string and conversion routines against the host | `make`, `sh` and some commands under `m8krun --abi bsd` | open |
 
 - **Proof:** `ccom/TEST`, a random expression test against the host compiler, and round trips through `as` and `ld`.
 
@@ -126,7 +128,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 | Package | Content | Unit tests | System tests | State |
 |---|---|---|---|---|
-| M4.1 | libc for the Z8001: system call stubs, `crt0`, `setjmp`, signal trampoline; string routines in C first, assembler later where measurement asks for it. | string and conversion routines against the host | each system call once in the guest, with one error case | open |
+| M4.1 | libc of M1.6 on the kernel; routines in assembler where measurement asks for it. | string and conversion routines against the host | each system call once in the guest, with one error case | open |
 | M4.2 | Process life cycle: `fork`, `vfork`, `exec` with all four formats, `exit`, `wait4`, `sbrk`, stack growth. | - | `fork`, `vfork`, `exec`, `wait4` in loops; memory balance returns to its start value | open |
 | M4.3 | Swapping, shared text, full memory and full swap without `panic`. | swap map arithmetic | load beyond memory and beyond swap, no `panic` | open |
 | M4.4 | Signals with masks and signal stack, pipes, `select`, `ptrace`. | - | signal masks, signal in an overlay, pipes, `select`, `ptrace` | open |
@@ -179,7 +181,7 @@ section 5) and lists the results when it is finished.
 | Kind | What | Where |
 |---|---|---|
 | Unit | compiler passes, object format, file system tool, tables, overlay checks, arithmetic helpers | host, `tests/`, pytest |
-| System, host | whole tool chain, libc and commands under `m8krun`; it emulates MUTOS system calls, so from M4 on it needs a 2.11BSD call interface (*assumed* to be a manageable extension) | host |
+| System, host | whole tool chain, libc and commands under `m8krun`; with the 2.11BSD interface of M1.5; the seed tools of MUTOS keep running with the old one | host |
 | System, guest | start, process, memory, signal, terminal and disk tests in the emulator, always on copies of the disk images | emulator, marker `guest` |
 | Counter-check | each important test is shown to fail with a deliberately wrong compiler, kernel or program | with the test |
 | Measurement | kernel text, data and reserve, start time, `fork`, `exec`, context switch, disk rate; kept from M3 on | `doc/` |

@@ -159,7 +159,11 @@ In software, register bits 5 and 7 are always written as 0, so that H1 stays pos
 * *No circuit change:* H1 to H5 give the network nothing it lacks.  H2 and H3 cost more than the reserve at 8 MHz.  Each requires a new layout, new Gerber data and a repeat of the 66 timing checks.
 
 **Before ordering:** nothing is mandatory for the network; the extra check E3 (section 7) is done.  The open points of `offen.md` are independent of this.
-**Can wait:** H6, all software questions, overlay segments.
+**Decided by the owner (2026-12-30):** no GAL change; H6 stays on record as an option.  It saves one table word per process switch and does not
+make the calls into the network faster.  Take it up again only if a measurement on the real board shows that the process switch needs it; then
+the SEGSEL equations have to be changed, simulated on the netlist model again (section 7) and the GAL reprogrammed.  The board stays as it is.
+
+**Can wait:** all software questions, overlay segments.
 
 Arguments against this recommendation:
 

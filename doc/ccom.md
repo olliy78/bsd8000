@@ -1,0 +1,67 @@
+# The compiler: interface between `c0` and `c1`, and what the Z8001 needs
+
+Sources read: `usr/src/lib/ccom` (PL500), `mutos-plus/userspace/c1` and `mutos8000/userspace/c0` of mutos8k (commit 9e907b8f), V7 `cmd/c`.
+Everything here is *read* in these sources unless marked otherwise.
+
+## 1. Files and passes
+
+`c0 SOURCE TEMP1 TEMP2 [-P] [-w]` reads preprocessed C and writes two files: `TEMP1` with code and data, `TEMP2` with strings (`strflg`).
+Each ends with `EOFC`.  `c1 TEMP1 TEMP2 OUTPUT` reads them one after the other.  `-P` asks for profiling calls, `-w`/`-W` suppresses warnings,
+`-V` (overlays) is accepted and ignored.
+
+## 2. Coding (`outcode` in `c04.c`)
+
+| Letter | Written as |
+|---|---|
+| `B` operator | the byte, then 0376 (octal) as mark |
+| `N` number | 16 bits, **low byte first**, independent of the machine |
+| `S` name | `_`, up to 31 characters, a zero byte; an empty name is the zero byte alone |
+| `F` text | the characters (constants with decimal point, `asm` text), a zero byte |
+| `1`, `0` | the numbers 1 and 0 |
+
+A `long` constant is `LCON`, type, **high word, low word**.  Expressions are in postfix order; operator, type, then operands of the operator itself.
+
+## 3. Differences between PL500 and the `c1` of mutos8k
+
+| Subject | PL500 | mutos8k `c1` | Consequence |
+|---|---|---|---|
+| type word | `TYPE` 017, `PTR` 020, `FUNC` 040, `ARRAY` 060, 4+2+2+... bits | `TYPE` 07, `PTR` 010, `FUNC` 020, `ARRAY` 030 | change the masks in `c1.h`, look for literal type numbers in the code tables |
+| new types | `UNCHAR` 8, `UNLONG` 9, `VOID` 10 | none | section 4 |
+| names | dynamic, up to 32 characters | 8 characters | *M1.1*; until then cut to 8 with a collision report |
+| `SETSTK` | stack need without the save area (`-maxauto+STAUTO`) | subtracts 12 itself | drop the subtraction |
+| `ASSEM` 223 | text of an `asm` statement | unknown | pass the text through |
+| structure size operand of `STRASG`, `FSEL` order | as in V7 | as in V7 | none |
+
+The operators that `c0` emits have the same numbers in both.  The clash of number 107 (`PTOI1` in the PL500 `c1`, `ZRSH` in ours) is **inside
+`c1` only**; it never appears in the intermediate file.  PL500 `c1` derives these operators itself from operand types: `UDIV` 117, `UMOD` 118,
+`ASUDIV` 119, `ASUMOD` 120, `ULTIMES` 121, `ULDIV` 122, `ULMOD` 123, `ULASTIMES` 124, `ULASDIV` 125, `ULASMOD` 126, `ULTOF` 127, `ULLSHIFT` 128,
+`UASLSHL` 129.  All of these numbers are free in our `c1`.
+
+## 4. New types in `c1`
+
+* `VOID` calls: treated as `INT` whose value is not used.
+* `UNCHAR`: storage as `CHAR`; a load clears the high byte instead of extending the sign.  In an expression it counts as `UNSIGN` (PL500 `degree`).
+* `UNLONG`: storage and registers as `LONG`.  Differences only in multiplication (same result), division, remainder, right shift, the four
+  relations of size (`c0` turns them into the `...P` operators) and conversion to and from floating point.
+* `UNSIGN` division and remainder: PL500 has operators of its own.
+
+## 5. What `c0` must know about the Z8001
+
+mutos8k adapted its `c0` in these places; PL500 needs the same, under `#ifdef z8001`.
+
+| Place | PDP-11 (PL500) | Z8001 |
+|---|---|---|
+| first automatic variable `STAUTO` | -8 (three registers, overlay number) | -12 (`csv` saves r8 to r13); the overlay number is not in the frame (M1.3) |
+| register variables | `regvar` from 5, three registers | `regvar` from 14 down to 8, six registers; limit `regvar<9` in `goodreg` |
+| `SETREG` | tells `c1` how many registers are left | not emitted: work registers r0 to r7 are apart from the register variables |
+| `char` argument on the stack | at the address of its word | in the low byte, that is address + 1; same for `unsigned char`, also when copied to a register variable |
+| character constant | bytes stored into a word through a pointer (`mapch`, `ccp`) | compute the value; with two characters keep the PDP-11 value (first character in the low byte), so that shared code keeps its numbers |
+| evaluation order `*cp++ = block(..., *--cp, ...)` | relies on the PDP-11 compiler | write in two statements |
+| tests for a null tree in `chkfun`, `disarray` | reads address 0 | explicit test |
+
+The last two are errors in the C text that the PDP-11 compiler happens to hide.  They are changed without `#ifdef`.
+
+## 6. Conventions of the generated code (from mutos8k, kept)
+
+`csv` saves r8 to r13 below the old r14; r14 is the frame pointer, first argument at `4(r14)`; r15 is the stack pointer; the caller removes the
+arguments; an `int` result is in r2 (*to be confirmed by the tests of M0.4*), `long` in rr2.

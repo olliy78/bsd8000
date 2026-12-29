@@ -1,8 +1,8 @@
 """Tool chain driver: the MUTOS 8000 compiler passes (the "seed tools") and our own passes, run on the host under m8krun.
 
   python3 -I tools/tc.py seed                              unpack the seed tools, print their directory
-  python3 -I tools/tc.py c0|c1                             build c0 or c1 of 2.11BSD with the seed tools (stage 1), print
-                                                           its path
+  python3 -I tools/tc.py c0|c1|c2                          build c0, c1 or c2 of 2.11BSD with the seed tools (stage 1),
+                                                           print its path
   python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] [--stage1] FILE...
 
 Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
@@ -16,7 +16,7 @@ The passes and their command lines
   c1   c1 TEMP1 TEMP2 OUT.s
        Our c1 (stage 1) calls run-time routines of usr/src/lib/libc/z8001/gen, which link() adds (libz.a).  It cuts
        external names to 8 characters ("_" included); name_collisions() reports the names that become equal.
-  c2   c2 IN.s OUT.s                       optimizer (-O), by far the slowest pass
+  c2   c2 [-n] IN.s OUT.s                  optimizer (-O); -n: statistics on stderr
   as   as -u -o OUT.o IN.s
   ld   ld -X [-i] [-s] -o OUT crt0.o OBJ... libc.a      -i: separate I and D (magic E811)
 
@@ -26,7 +26,7 @@ As a module
   compile(source, outdir, tools, ...)   -> Result;  compile_many() in parallel;  link();  build_c0()
   ToolError(passname, status, output)   every failure of a pass
 
-The c0 of 2.11BSD writes an intermediate format that the seed c1 does not read: Toolset.stage1() holds c0 and c1 of
+The c0 of 2.11BSD writes an intermediate format that the seed c1 does not read: Toolset.stage1() holds c0, c1 and c2 of
 2.11BSD, so `cc --stage1` makes runnable programs.
 
 Every pass runs in a private directory seen by the program as /w, with a private /tmp.  The source is copied there
@@ -59,11 +59,13 @@ CCOM = os.path.join(env.ROOT, "usr", "src", "lib", "ccom")
 MEMSET = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "compat-sys5", "memset.c")
 C0_MODULES = ("c00.c", "c01.c", "c02.c", "c03.c", "c04.c", "c05.c", "ansi.c")
 C1DIR = os.path.join(CCOM, "z8001")    # the machine dependent files of c1
+C2DIR = os.path.join(env.ROOT, "usr", "src", "lib", "c2")
+C2_MODULES = ("c20.c", "z8001/c21.c", "z8001/c22.c")       # of C2DIR, compiled with -Dz8001
 HELPERS = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "z8001", "gen")
 AR_MAGIC = b"\xff\x65"         # 0177545
 C1_MODULES = ("c10.c", "c11.c", "c12.c", "c13.c")          # of CCOM, compiled with -Dz8001
 C1_Z8001 = ("c10.c", "c11.c", "c13.c", "c14.c")            # of C1DIR
-C1_NO_OPT = ()              # modules ("c12.c", "z8001/c10.c") that the seed c2 cannot optimise
+C1_NO_OPT = ()              # modules ("c12.c", "z8001/c10.c") that are not optimised
 TIMEOUT = 900               # seconds for one pass
 
 SEED_SHA256 = {
@@ -226,7 +228,7 @@ class Toolset:
     @classmethod
     def stage1(cls, **kw):
         t = cls.seed()
-        return t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), helpers=build_helpers(t))
+        return t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), c2=build_c2(t), helpers=build_helpers(t))
 
     def replace(self, **kw):
         return dataclasses.replace(self, **kw)
@@ -559,11 +561,38 @@ def build_c1(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEF
     return out
 
 
+def build_c2(tools=None, outdir=None, edits=None, jobs=None, opt=False, cache=DEFAULT_CACHE):
+    """c2 for the Z8001 (usr/src/lib/c2: c20.c with -Dz8001 and z8001/c21.c) compiled with `tools` (default: seed; by
+    default without the optimizer) and linked with separate I and D -> path of outdir/c2.  `edits` maps a file name
+    relative to c2 ("c20.c", "c2.h", "z8001/c21.c") to [(old, new)] changes of the copy that is compiled."""
+    tools = tools or Toolset.seed()
+    outdir = outdir or os.path.join(WORK, "stage1")
+    changes = dict(edits or {})
+    for name, c in changes.items():
+        path = os.path.join(C2DIR, name)
+        _edit({name: _read(path)}, {name: c})       # fail at once, also for a file that is not a module
+    objects = os.path.join(outdir, "obj2")
+
+    def module(name):
+        sub, base = os.path.split(name)
+        e = {base: changes[name]} if name in changes else {}
+        if "c2.h" in changes:
+            e["i0/c2.h" if sub else "c2.h"] = changes["c2.h"]
+        return compile(os.path.join(C2DIR, name), os.path.join(objects, sub), tools, opt=opt, edits=e, cache=cache,
+                       defines=["z8001"], includes=[C2DIR] if sub else [])
+
+    with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
+        results = list(pool.map(module, C2_MODULES))
+    out = os.path.join(outdir, "c2")
+    link([r.path for r in results], out, tools, separate=True, cache=cache)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed")
-    for name in ("c0", "c1"):
+    for name in ("c0", "c1", "c2"):
         p = sub.add_parser(name)
         p.add_argument("-j", type=int, dest="jobs")
     p = sub.add_parser("cc")
@@ -577,7 +606,7 @@ def main(argv=None):
     p.add_argument("-o", dest="out")
     p.add_argument("-j", type=int, dest="jobs")
     p.add_argument("--c0", help="c0 to use instead of the seed one (its output must fit the seed c1)")
-    p.add_argument("--stage1", action="store_true", help="c0 and c1 of 2.11BSD")
+    p.add_argument("--stage1", action="store_true", help="c0, c1 and c2 of 2.11BSD")
     p.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     try:
@@ -591,6 +620,10 @@ def main(argv=None):
             path = build_c1(jobs=a.jobs)
             print(path)
             print("c1: text %d, data %d, bss %d bytes" % sizes(path), file=sys.stderr)
+        elif a.cmd == "c2":
+            path = build_c2(jobs=a.jobs)
+            print(path)
+            print("c2: text %d, data %d, bss %d bytes" % sizes(path), file=sys.stderr)
         else:
             tools = Toolset.stage1() if a.stage1 else Toolset.seed()
             if a.c0:

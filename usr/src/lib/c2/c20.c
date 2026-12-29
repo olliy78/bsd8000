@@ -6,6 +6,86 @@
 
 #include "c2.h"
 
+#ifdef z8001
+/*
+ * Branches (jp, jr) and the jump table words (WV) are recognized in oplook().
+ */
+struct optab optab[] = {
+	"ld",	MOV,
+	"ldb",	MOV | BYTE<<8,
+	"ldl",	MOV | LONG<<8,
+	"ldk",	LDK,
+	"clr",	CLR,
+	"clrb",	CLR | BYTE<<8,
+	"com",	COM,
+	"comb",	COM | BYTE<<8,
+	"neg",	NEG,
+	"negb",	NEG | BYTE<<8,
+	"inc",	INC,
+	"incb",	INC | BYTE<<8,
+	"dec",	DEC,
+	"decb",	DEC | BYTE<<8,
+	"test",	TST,
+	"testb",TST | BYTE<<8,
+	"testl",TST | LONG<<8,
+	"sra",	ASR,
+	"srab",	ASR | BYTE<<8,
+	"sral",	ASR | LONG<<8,
+	"sla",	ASL,
+	"slab",	ASL | BYTE<<8,
+	"slal",	ASL | LONG<<8,
+	"sda",	ASH,
+	"sdab",	ASH | BYTE<<8,
+	"sdal",	ASH | LONG<<8,
+	"sdl",	SDL,
+	"sdlb",	SDL | BYTE<<8,
+	"sdll",	SDL | LONG<<8,
+	"srl",	SRL,
+	"srlb",	SRL | BYTE<<8,
+	"srll",	SRL | LONG<<8,
+	"sll",	SLL,
+	"sllb",	SLL | BYTE<<8,
+	"slll",	SLL | LONG<<8,
+	"exts",	SXT,
+	"extsb",SXT | BYTE<<8,
+	"extsl",SXT | LONG<<8,
+	"cp",	CMP,
+	"cpb",	CMP | BYTE<<8,
+	"cpl",	CMP | LONG<<8,
+	"add",	ADD,
+	"addb",	ADD | BYTE<<8,
+	"addl",	ADD | LONG<<8,
+	"sub",	SUB,
+	"subb",	SUB | BYTE<<8,
+	"subl",	SUB | LONG<<8,
+	"and",	BIC,
+	"andb",	BIC | BYTE<<8,
+	"or",	BIS,
+	"orb",	BIS | BYTE<<8,
+	"xor",	XOR,
+	"xorb",	XOR | BYTE<<8,
+	"set",	SET,
+	"setb",	SET | BYTE<<8,
+	"res",	RES,
+	"resb",	RES | BYTE<<8,
+	"bit",	BIT,
+	"bitb",	BIT | BYTE<<8,
+	"mult",	MUL,
+	"multl",MUL | LONG<<8,
+	"div",	DIV,
+	"divl",	DIV | LONG<<8,
+	"push",	PUSH,
+	"pushl",PUSH | LONG<<8,
+	"pop",	POP,
+	"popl",	POP | LONG<<8,
+	"call",	CALL,
+	"end",	EROU,
+	0,	0};
+
+/* condition codes of jp and jr, in the order of JEQ ... JMI */
+char	*cond[] = { "eq", "ne", "le", "ge", "lt", "gt", "c", "ugt",
+	"ule", "uge", "pl", "mi", 0 };
+#else
 struct optab optab[] = {
 	"jbr",	JBR,
 	"jeq",	CBR | JEQ<<8,
@@ -63,6 +143,7 @@ struct optab optab[] = {
 	"swab",	SWAB,
 	".end",	END,
 	0,	0};
+#endif
 
 char revbr[] = {JNE, JEQ, JGT, JLT, JGE, JLE, JHIS, JLOS, JHI, JLO, JMI, JPL};
 int	isn	= 20000;
@@ -92,7 +173,9 @@ char **argv;
 		argv++;
 		nflag++;
 	}
+#ifndef z8001
 	setbuffer(stderr, stderrbuf, sizeof (stderrbuf));
+#endif
 
 	if (argc>1) {
 		if (freopen(argv[1], "r", stdin) == NULL) {
@@ -115,7 +198,9 @@ char **argv;
 	alasta = stspace;
 	alastr = &stspace[NSTK];
 		isend = input();
+#ifndef z8001
 		movedat();
+#endif
 		niter = 0;
 		do {
 			refcount();
@@ -123,11 +208,21 @@ char **argv;
 				iterate();
 				clearreg();
 				niter++;
+#ifdef z8001
+			} while (nchange && niter < MAXITER);
+#else
 			} while (nchange);
+#endif
 			comjump();
 			rmove();
+#ifdef z8001
+		} while ((nchange || jumpsw()) && niter < MAXITER);
+		addsob();
+		shortjmp();
+#else
 		} while (nchange || jumpsw());
 		addsob();
+#endif
 		output();
 		if (niter > maxiter)
 			maxiter = niter;
@@ -168,7 +263,11 @@ input()
 
 		case LABEL:
 			p = (struct node *)alloc(sizeof first);
+#ifdef z8001
+			if (line[0] == 'L' && getnum(line+1)) {
+#else
 			if (line[0] == 'L') {
+#endif
 				p->op = LABEL;
 				p->subop = 0;
 				p->labno = getnum(line+1);
@@ -217,6 +316,65 @@ input()
 	}
 }
 
+#ifdef z8001
+/*
+ * A line is a label if a ':' follows a name; "~x:=%4" is not one, and a
+ * comment ('!') may hold a ':'.
+ */
+islab(end)
+char *end;
+{
+	register char *p;
+	register c;
+
+	if (end == line)
+		return(0);
+	for (p = line; p < end; p++) {
+		c = *p;
+		if (!(c>='a' && c<='z' || c>='A' && c<='Z' || c>='0' && c<='9'
+		 || c=='_' || c=='~' || c=='.' || c=='$'))
+			return(0);
+	}
+	return(1);
+}
+
+getline()
+{
+	register char *lp;
+	register c;
+
+	lp = line;
+	while ((c = getchar())==' ' || c=='\t')
+		;
+	while (c != EOF) {
+		if (c=='\n') {
+			*lp++ = 0;
+			return(oplook());
+		}
+		if (c==':' && islab(lp)) {
+			c = getchar();
+			if (c != '=') {
+				if (c != '\n' && c != EOF)
+					ungetc(c, stdin);
+				*lp++ = 0;
+				return(LABEL);
+			}
+			ungetc(c, stdin);
+			c = ':';
+		}
+		if (lp >= &line[LSIZE-2]) {
+			fprintf(stderr, "C2: Sorry, input line too long\n");
+			exit(1);
+		}
+		*lp++ = c;
+		c = getchar();
+	}
+	*lp++ = 0;
+	/* not the operand of the line before: it may name a label */
+	curlp = lp - 1;
+	return(END);
+}
+#else
 getline()
 {
 	register char *lp;
@@ -243,6 +401,7 @@ getline()
 	*lp++ = 0;
 	return(END);
 }
+#endif
 
 getnum(ap)
 char *ap;
@@ -259,6 +418,65 @@ char *ap;
 	return(n);
 }
 
+#ifdef z8001
+output()
+{
+	register struct node *t;
+	register struct optab *oper;
+
+	t = &first;
+	while (t = t->forw) switch (t->op) {
+
+	case END:
+		return;
+
+	case LABEL:
+		printf("L%d:\n", t->labno);
+		continue;
+
+	case DLABEL:
+		printf("%s:\n", t->code);
+		continue;
+
+	case JBR:
+	case CBR:
+		printf(t->shrt? "jr": "jp");
+		if (t->op==CBR)
+			printf("\t%s", cond[t->subop]);
+		printf("\tL%d\n", t->labno);
+		continue;
+
+	case JMP:
+		printf("jp\t%s\n", t->code);
+		continue;
+
+	case JSW:
+		printf("WV L%d\n", t->labno);
+		continue;
+
+	case SOB:
+		printf("djnz\t%s,L%d\n", t->code, t->labno);
+		continue;
+
+	case 0:
+		if (t->code)
+			printf("%s", t->code);
+		printf("\n");
+		continue;
+
+	default:
+		for (oper = optab; oper->opstring!=0; oper++)
+			if (oper->opcode == ((t->op&0377) | t->subop<<8)) {
+				printf("%s", oper->opstring);
+				break;
+			}
+		if (t->code)
+			printf("\t%s", t->code);
+		printf("\n");
+		continue;
+	}
+}
+#else
 output()
 {
 	register struct node *t;
@@ -322,6 +540,7 @@ output()
 		continue;
 	}
 }
+#endif
 
 /*
  * Notice addresses of the form
@@ -395,12 +614,126 @@ opsetup()
 	for (optp = optab; p = optp->opstring; optp++) {
 		ophp = &ophash[(((p[0]<<3)+(p[1]<<1)+p[2])&077777) % OPHS];
 		while (*ophp++)
+#ifdef z8001
+			/* '>' would use the word behind the table */
+			if (ophp >= &ophash[OPHS])
+#else
 			if (ophp > &ophash[OPHS])
+#endif
 				ophp = ophash;
 		*--ophp = optp;
 	}
 }
 
+#ifdef z8001
+/* does the string hold a line that can be taken apart into operands? */
+clean(as)
+char *as;
+{
+	register char *s;
+	register c;
+
+	for (s = as; c = *s++;)
+		if (c==' ' || c=='\t' || c==';' || c=='!' || c=='"' || c=='\'')
+			return(0);
+	return(1);
+}
+
+/*
+ * The operand of jp: [condition,]target.  Only jumps to a compiler label
+ * take part in the flow optimisation.
+ */
+jumpop(shortop, args)
+char *args;
+{
+	register char *p, **cp;
+	register c;
+	char word[5];
+	int subop, n;
+
+	p = args;
+	subop = -1;
+	for (n = 0; n < 4 && *p>='a' && *p<='z'; n++)
+		word[n] = *p++;
+	word[n] = 0;
+	if (*p==',' || *p==' ' || *p=='\t') {
+		for (cp = cond; *cp; cp++)
+			if (equstr(*cp, word))
+				break;
+		if (*cp == 0)
+			return(0);
+		subop = cp - cond;
+		while (*p==',' || *p==' ' || *p=='\t')
+			p++;
+		args = p;
+	}
+	if (args[0]=='L' && getnum(args+1)) {
+		curlp = args;
+		if (subop < 0)
+			return(JBR);
+		return(CBR | subop<<8);
+	}
+	/* cret, a label of an asm statement, a jump through a register */
+	c = args[0];
+	if (subop < 0 && !shortop && clean(args)
+	 && (c=='@' || c=='_' || c>='a' && c<='z')) {
+		curlp = args;
+		return(JMP);
+	}
+	return(0);
+}
+
+oplook()
+{
+	register struct optab *optp;
+	register char *lp, *np;
+	static char tmpop[32];
+	struct optab **ophp;
+	char *args;
+	int c;
+
+	curlp = line;
+	if (line[0]=='\0' || line[0]=='!' || line[0]=='~')
+		return(0);
+	np = tmpop;
+	for (lp = line; *lp && *lp!=' ' && *lp!='\t';) {
+		if (np >= &tmpop[sizeof tmpop - 3])
+			return(0);
+		*np++ = *lp++;
+	}
+	*np++ = 0;
+	*np = 0;
+	while (*lp=='\t' || *lp==' ')
+		lp++;
+	args = lp;
+	if (equstr(tmpop, "jp") || equstr(tmpop, "jr")) {
+		c = jumpop(tmpop[1]=='r', args);
+		if (c == 0)
+			curlp = line;
+		return(c);
+	}
+	if (equstr(tmpop, "WV") && args[0]=='L' && getnum(args+1)) {
+		curlp = args;
+		return(JSW);
+	}
+	if (!clean(args))
+		return(0);
+	ophp = &ophash[(((tmpop[0]<<3)+(tmpop[1]<<1)+tmpop[2])&077777) % OPHS];
+	while (optp = *ophp) {
+		np = optp->opstring;
+		lp = tmpop;
+		while (*lp == *np++)
+			if (*lp++ == 0) {
+				curlp = args;
+				return(optp->opcode);
+			}
+		ophp++;
+		if (ophp >= &ophash[OPHS])
+			ophp = ophash;
+	}
+	return(0);
+}
+#else
 oplook()
 {
 	register struct optab *optp;
@@ -443,6 +776,7 @@ oplook()
 	curlp = line;
 	return(0);
 }
+#endif
 
 refcount()
 {
@@ -477,6 +811,33 @@ refcount()
 			}
 		}
 	}
+#ifdef z8001
+	/* "ld r2,L10001(r1)": labels named in an operand stay */
+	for (p = first.forw; p!=0; p = p->forw) {
+		register char *s;
+		register n;
+
+		if (p->code == 0 || p->op == DLABEL)
+			continue;
+		for (s = p->code; *s; s++) {
+			if (*s != 'L' || s[1] < '0' || s[1] > '9')
+				continue;
+			if (s != p->code && (s[-1]=='_'
+			 || s[-1]>='a' && s[-1]<='z' || s[-1]>='A' && s[-1]<='Z'
+			 || s[-1]>='0' && s[-1]<='9'))
+				continue;
+			for (n = 0; s[1]>='0' && s[1]<='9'; s++)
+				n = n*10 + s[1] - '0';
+			lp = labhash[n % LABHS];
+			if (lp==0 || n!=lp->labno)
+				for (lp = first.forw; lp!=0; lp = lp->forw)
+					if (lp->op==LABEL && n==lp->labno)
+						break;
+			if (lp)
+				lp->refc++;
+		}
+	}
+#endif
 	for (p = first.forw; p!=0; p = p->forw)
 		if (p->op==LABEL && p->refc==0
 		 && (lp = nonlab(p))->op && lp->op!=JSW)
@@ -486,10 +847,24 @@ refcount()
 iterate()
 {
 	register struct node *p, *rp, *p1;
+#ifdef z8001
+	int nstep;
+#endif
 
 	nchange = 0;
+#ifdef z8001
+	/* bound of the scan: codemove() continues at the moved code */
+	nstep = 0;
+	for (p = first.forw; p!=0; p = p->forw)
+		nstep++;
+	nstep = nstep < 8000? 4*nstep + 100: 32000;
+#endif
 	for (p = first.forw; p!=0; p = p->forw) {
 		CHECK(0);
+#ifdef z8001
+		if (--nstep < 0)
+			break;
+#endif
 		if ((p->op==JBR||p->op==CBR||p->op==JSW) && p->ref) {
 			rp = nonlab(p->ref);
 			if (rp->op==JBR && rp->labno && p->labno!=rp->labno) {
@@ -502,7 +877,11 @@ iterate()
 				nchange++;
 			}
 		}
+#ifdef z8001
+		if (p->op==CBR && p->ref && (p1 = p->forw)->op==JBR && p1->ref) {
+#else
 		if (p->op==CBR && (p1 = p->forw)->op==JBR) {
+#endif
 			rp = p->ref;
 			do
 				rp = rp->back;

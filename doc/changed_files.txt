@@ -10,3 +10,5 @@ usr/src/lib/ccom/c10.c
 usr/src/lib/ccom/c11.c
 usr/src/lib/ccom/c12.c
 usr/src/lib/ccom/c13.c
+usr/src/lib/c2/c2.h
+usr/src/lib/c2/c20.c

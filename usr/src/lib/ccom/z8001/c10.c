@@ -317,8 +317,12 @@ again:
 	if ((r=cexpr(tree, table, reg))>=-2)
 		return(r);
 	if (table!=regtab && (table!=cctab||(opdope[tree->t.op]&RELAT)==0)) {
+		rlused = 0;
 		if((r=cexpr(tree, regtab, reg))>=-2) {
 	fixup:
+			/* a call: the last byte register was that of an argument */
+			if (tree->t.op==CALL || tree->t.op==CALL2)
+				rlused = 0;
 			modf = regkind(tree);
 			if (table==sptab) {
 				if (modf=='f') {

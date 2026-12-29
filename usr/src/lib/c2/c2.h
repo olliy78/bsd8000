@@ -78,6 +78,28 @@
 #define	BYTE	100
 #define	LSIZE	512
 
+#ifdef z8001
+/*
+ * Z8001: instructions the PDP-11 does not have.  The byte and long forms
+ * of an instruction have the subop BYTE or LONG; a conditional branch has
+ * its condition there.
+ */
+#define	LONG	101
+#define	SDL	50
+#define	SLL	51
+#define	SRL	52
+#define	LDK	53
+#define	PUSH	54
+#define	POP	55
+#define	CALL	56
+#define	SET	57
+#define	RES	58
+#define	MAXITER	50		/* bound of the optimizer passes */
+/* condition codes that may still be looked at, see ccsafe() */
+#define	CCNONE	0
+#define	CCZS	((1<<JEQ) | (1<<JNE) | (1<<JPL) | (1<<JMI))
+#endif
+
 struct node {
 	char	op;
 	char	subop;
@@ -87,6 +109,9 @@ struct node {
 	int	labno;
 	char	*code;
 	int	refc;
+#ifdef z8001
+	char	shrt;		/* branch is in range: jr instead of jp */
+#endif
 };
 
 struct optab {
@@ -124,7 +149,13 @@ char	*alasta;
 char	*alastr;
 char	*firstr;
 char	revbr[];
+#ifdef z8001
+/* r0-r15, rr0-rr14, rl0-rl7, rh0-rh7 */
+#define	NSLOT	40
+char	regs[NSLOT][MAXCPS + 1];
+#else
 char	regs[12][MAXCPS + 1];
+#endif
 char	conloc[MAXCPS + 1];
 char	conval[MAXCPS + 1];
 char	ccloc[MAXCPS + 1];
@@ -134,7 +165,11 @@ char	ccloc[MAXCPS + 1];
 #define	FREG	5
 #define	NREG	5
 #define	LABHS	127
+#ifdef z8001
+#define	OPHS	127
+#else
 #define	OPHS	57
+#endif
 
 struct optab *ophash[OPHS];
 struct	node *nonlab();

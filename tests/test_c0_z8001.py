@@ -11,6 +11,7 @@ import ircode
 import tc
 
 CCOM = "usr/src/lib/ccom/"
+C2 = "usr/src/lib/c2/"
 FILES = [CCOM + n for n in tc.C0_MODULES]
 CHAR, UNCHAR, PTR = 1, 8, 0o20
 AUTO, STATIC, REG = 11, 13, 14
@@ -36,9 +37,9 @@ def names(recs):
 def preprocessed(read, name):
     """the text of a module without z8001, as the C preprocessor of the host sees it"""
     text = read(name)
-    for h in ("c0.h", "c1.h"):
+    for h, where in (("c0.h", CCOM), ("c1.h", CCOM), ("c2.h", C2)):
         if '#include "%s"' % h in text:
-            text = text.replace('#include "%s"' % h, read(CCOM + h))
+            text = text.replace('#include "%s"' % h, read(where + h))
     text = re.sub(r"^#\s*include\s*<.*$", "", text, flags=re.M)
     r = subprocess.run(["cc", "-E", "-P", "-w", "-traditional-cpp", "-xc", "-"], input=text.encode("latin-1"),
                        capture_output=True, check=True)
@@ -72,9 +73,10 @@ def ours(name):
 
 
 C1_FILES = [CCOM + n for n in tc.C1_MODULES]
+C2_FILES = [C2 + n for n in ("c20.c", "c21.c")]
 
 
-@pytest.mark.parametrize("name", FILES + C1_FILES, ids=os.path.basename)
+@pytest.mark.parametrize("name", FILES + C1_FILES + C2_FILES, ids=os.path.basename)
 def test_text_without_z8001_is_the_original(name):
     a, b = preprocessed(original, name), preprocessed(ours, name)
     assert len(a) > 1000 and a == b

@@ -64,8 +64,8 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 | Package | Content | Unit tests | System tests | State |
 |---|---|---|---|---|
-| M0.1 | Project frame: `tools/`, `tests/`, a locator for a5120emu and `m8krun`, `./mk test`. | locator finds or reports missing parts | `./mk test` green on a clean checkout | open |
-| M0.2 | Build `c0` of PL500 as a host program; its output is a documented intermediate file. | c0 accepts known programs, rejects wrong ones with a message and exit code | c0 output of `ccom/TEST` stable over repeated runs | open |
+| M0.1 | Project frame: `tools/`, `tests/`, a locator for a5120emu and `m8krun`, `./mk test`. | locator finds or reports missing parts | `./mk test` green on a clean checkout | done 2026-12-29 |
+| M0.2 | Build `c0` of PL500 as a host program; its output is a documented intermediate file. | c0 accepts known programs, rejects wrong ones with a message and exit code | c0 output of `ccom/TEST` stable over repeated runs | done 2026-12-29: text 29,696, data 4,192, BSS 3,888 bytes (`-O`) |
 | M0.3 | Write down the `c0`/`c1` interface: type field (4 instead of 3 bits), new types, all operators with their numbers. Known clash: 107 is `PTOI1` there and `ZRSH` in mutos8k. | decoder reads every c0 output of the corpus to the last byte; operator tables of c0, c1 and c2 compared by a test | - | open |
 | M0.4 | Extend `c1`: type field, `unsigned char`, `unsigned long`, `void`, unsigned division, modulus, shift and comparison. | one small program per new type and operator, expected assembler properties | results of these programs under `m8krun` | open |
 | M0.5 | Run a set of small programs through `c0`, `c1`, `c2`, `as`, `ld` and execute them under `m8krun`; compare results with the same programs built by the host `cc`. For this probe names may still be cut to 8 characters, if collisions are reported. | name collision report | programs through c0, c1, c2, as, ld and `m8krun`, compared with the host compiler | open |

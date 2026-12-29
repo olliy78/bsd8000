@@ -65,7 +65,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 - **Kernel text:** a resident base plus overlays switched by rewriting mapper entries. Interrupt handlers, traps, scheduler, disk and terminal drivers stay in the base.
 - **Kernel data:** one 64 KB data space. Buffers, clists and name cache stay outside and are reached through page windows that replace segment 5.
 - **Click size:** `ctob`/`btoc` keep 64-byte clicks for the shared code; allocation is rounded to 4 KB pages in the machine-dependent part. To be confirmed in M2.
-- **System calls:** `sc` with the PL500 call numbers. Error return and register use are fixed in M2, before libc is written.
+- **System calls:** the interface of PL500 with `sc` instead of `sys` ([syscall.md](syscall.md)), not that of MUTOS.
 - **Signals:** the kernel records the overlay number in the signal frame, as in MUTOS-plus, which closes a gap 2.11BSD itself documents.
 - **Disk:** `DEV_BSIZE` is 1,024 bytes, the U880 side transfers 512-byte blocks; the driver converts. One partition is one 8 MB CP/A drive at first.
 

@@ -75,7 +75,12 @@ yyparse(void)
 		error("division by zero");
 	if (ctok != WARN)
 		error("junk after expression");
+#ifdef z8001
+	/* 16 bit int: the cut value of 0x10000 would be false */
+	return n1.nd_val != 0;
+#else
 	return (int)n1.nd_val;
+#endif
 }
 
 /*

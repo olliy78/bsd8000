@@ -4,13 +4,11 @@ GENERIC configuration, compiled with stage 1 and assembled; nothing is linked or
   python3 -I tools/kprobe.py [-O] [-j N] [FILE...]      table of sizes, messages; exit status 1 if a file fails
   python3 -I tools/kprobe.py --data 2,4,6               estimate of the kernel data space for so many users
 
-The host's cpp does the preprocessing (traditional mode, headers of this tree only), because the seed cpp has neither
-long macro names nor #elif; plan M1.0 replaces it."""
+The cpp of 2.11BSD does the preprocessing (stage 1, headers of this tree only), as cc would call it."""
 import argparse
 import concurrent.futures
 import glob
 import os
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,22 +33,19 @@ def sources():
     return [n for n in names if n not in NETWORK | PROGRAMS]
 
 
-def preprocess(name, out, defines=DEFINES):
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    cmd = ["cc", "-E", "-traditional-cpp", "-undef", "-nostdinc", "-w", "-I" + CONFIG, "-I" + os.path.join(SYS, "h"),
-           "-I" + os.path.join(tc.env.ROOT, "usr", "include")] + ["-D" + d for d in defines]
-    r = subprocess.run(cmd + [os.path.join("..", name)], cwd=CONFIG, capture_output=True)
-    if r.returncode:
-        raise tc.ToolError("cpp", r.returncode, r.stderr.decode("latin-1"), name)
-    lines = []
-    for line in r.stdout.split(b"\n"):
-        if line.startswith(b"# "):              # gcc adds flags behind the file name
-            line = b" ".join(line.split(b" ")[:3])
-            line = line.replace(b'"../', b'"')
-        lines.append(line)
-    with open(out, "wb") as f:
-        f.write(b"\n".join(lines))
-    return out
+def toolset():
+    """stage 1 with the headers of this tree"""
+    return tc.Toolset.stage1(include=tc.include_tree())
+
+
+def preprocess(name, out, tools, defines=DEFINES):
+    """`name` relative to sys, or an absolute path (a text that includes headers as a file of GENERIC would)"""
+    includes = [".", "../h"]
+    if os.path.isabs(name):
+        root = os.path.dirname(name)
+        return tc.preprocess_tree(os.path.basename(name), out, tools, root, root, ["/s/GENERIC", "/s/h"], defines,
+                                  mounts={"/s": SYS})[0]
+    return tc.preprocess_tree(os.path.join("..", name), out, tools, CONFIG, SYS, includes, defines)[0]
 
 
 def object_sizes(path):
@@ -62,7 +57,7 @@ def one(name, tools, opt=False):
     """-> dict(text, data, bss, common {name: size}, messages)"""
     out = os.path.join(WORK, os.path.dirname(name))
     stem = os.path.splitext(os.path.basename(name))[0]
-    i = preprocess(name, os.path.join(out, stem + ".i"))
+    i = preprocess(name, os.path.join(out, stem + ".i"), tools)
     t1 = tc.compile(i, out, tools, stop="c0")
     common = {}
     for r in ircode.decode(tc._read(t1.path)):
@@ -75,7 +70,7 @@ def one(name, tools, opt=False):
 
 def run(names=None, opt=False, jobs=None, tools=None):
     """-> ({name: result}, {name: ToolError})"""
-    tools = tools or tc.Toolset.stage1()
+    tools = tools or toolset()
     names = names or sources()
     good, bad = {}, {}
 
@@ -108,7 +103,7 @@ def compile_text(name, text, tools, defines=DEFINES):
     c = os.path.join(out, name + ".c")
     with open(c, "w") as f:
         f.write(text)
-    i = preprocess(c, os.path.join(out, name + ".i"), defines)
+    i = preprocess(c, os.path.join(out, name + ".i"), tools, defines)
     common = {}
     for r in ircode.decode(tc._read(tc.compile(i, out, tools, stop="c0").path)):
         if r[0] == "CSPACE":
@@ -122,7 +117,7 @@ def struct_sizes(tools=None):
     text = "".join('#include "../h/%s.h"\n' % h for h in ("param", "systm", "buf", "time", "resource", "proc", "text", "file", "dir",
                                                           "inode", "fs", "mount", "callout", "map", "clist", "ioctl", "tty", "user"))
     text += "int sizes[] = {%s};\n" % ", ".join("sizeof(struct %s)" % n for n in STRUCTS)
-    (_, data, _), _, path = compile_text("sizes", text, tools or tc.Toolset.stage1())
+    (_, data, _), _, path = compile_text("sizes", text, tools or toolset())
     raw = tc._read(path)
     at = 16 + object_sizes(path)[0]
     return {n: int.from_bytes(raw[at + 2 * k:at + 2 * k + 2], "big") for k, n in enumerate(STRUCTS)}
@@ -137,7 +132,7 @@ def param_text(users, nbuf=32):
 
 def data_estimate(users, good, tools=None, nbuf=32, clists_outside=True):
     """-> [(what, bytes)]: the modules' own data, the tables of param.c for USERS, the allowances"""
-    tools = tools or tc.Toolset.stage1()
+    tools = tools or toolset()
     defines = DEFINES + (("UCB_CLIST",) if clists_outside else ())
     (_, data, bss), tables, _ = compile_text("param%d" % users, param_text(users, nbuf), tools, defines)
     common = {}

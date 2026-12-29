@@ -119,3 +119,33 @@ corpus; kernel (68 files) 104,474 bytes of text without, 86,706 with `-O` (MUTOS
 
 While testing `c2`, two errors of `c1` were found and corrected: behind a byte comparison a condition tested only the low byte of a function
 result (`c == d && f()`), and `if (l += 0)` with a `long` tested old flags (`tests/test_c1_cond.py`).
+
+## 9. `cpp` and `cc` (M1.0)
+
+Stage 1 contains the `cpp` of PL500 (`tc.build_cpp`): `cpp.c`, `cpc.c`, `token.c` with `-DLIBVMF -DNVMPGS=12` as in its Makefile, `libvmf`, and
+from the 2.11BSD libc `bzero`, `memcpy`, `memset`, `strchr`, `strrchr`, `getopt`.  Until M1.6 it is linked with the MUTOS seed libc;
+`usr/src/lib/cpp/z8001` holds the headers for that and `vfprintf` and `mkstemp`.  The seed `cpp` cannot process it, so the host's makes a
+first one, and that one processes the sources of the second.
+
+Under `z8001`: predefined `__z8001__`, `z8001`, `__BSD2_11__`, `BSD2_11`, `unix`; 16-bit marks in the symbol tree; the output file is made with
+`creat`; `include_next` and `warnings` renamed, because they are equal to other names in 8 characters (until M1.1).
+
+`cc` (`tc.build_cc`): the pass names of PL500; `as` without `-V`; until M1.6 `fork` for `vfork`.  It runs all passes under `m8krun`.
+
+*Measured* 2026-12-29: tokens equal to those of the host's `cpp` on all 68 kernel files, identical objects; text 30,976, data 3,176, BSS
+1,746 bytes; the largest input (`kern_sysctl.c`) leaves 15.5 KB of the 64 KB.
+
+### Deviations from the behaviour of PL500
+
+All three are errors of the original, corrected under `z8001` only:
+
+* `cpp -i file` does not end in PL500 with `LIBVMF` (*read from the code*: null pointer for the buffer of the command line).
+* `#if 0x10000` is false in PL500, because the result is cut to 16 bits.
+* After `#line N`, `c0` numbers the next line N+1 in PL500, so messages for `yacc` and `lex` files are one line off.
+
+### Known limits
+
+* The seed `as` runs out of symbol table on `cpp.c`; `tc.py` leaves out the debug lines, `cc` in the guest cannot.  M1.1.
+* `usr/include` has links that lead out of the directory (`float.h` even to the root); `tc.include_tree()` makes a resolved copy.
+* `cc`: `-pg`, `-L`, `-t0`, `-t1`, `-t2` are not tested, `-p` only by the arguments passed on.  `cpp`: `-V` is not tested.
+* `cc.1` has the default directories of `-B` and `-t` the other way round than `cc.c`.  Not changed.

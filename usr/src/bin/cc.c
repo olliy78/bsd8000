@@ -36,6 +36,14 @@ int	nc, nl, np, nxo, na;
 
 #define	cunlink(s)	if (s) unlink(s)
 
+#ifdef z8001
+/*
+ * The libc of the MUTOS seed tools has no vfork(); the parent only waits for
+ * the child, so fork() does (until plan M1.6).
+ */
+#define	vfork	fork
+#endif
+
 main(argc, argv)
 	char **argv;
 {
@@ -242,6 +250,19 @@ main(argc, argv)
 			continue;
 	assemble:
 		cunlink(tmp1); cunlink(tmp2); cunlink(tmp4);
+#ifdef z8001
+		/* without -V, the overlay thunks of the PDP-11 */
+		av[0] = "as";
+		av[1] = "-u"; av[2] = "-o";
+		if (cflag && nc==1 && outfile)
+			av[3] = outfile;
+		else
+			av[3] = setsuf(clist[i], 'o');
+		av[4] = assource;
+		av[5] = 0;
+		/* the as of MUTOS: any status but 0 is an error (until M1.1) */
+		if (callsys(as, av) != 0) {
+#else
 		av[0] = "as"; av[1] = "-V";
 		av[2] = "-u"; av[3] = "-o";
 		if (cflag && nc==1 && outfile)
@@ -251,6 +272,7 @@ main(argc, argv)
 		av[5] = assource;
 		av[6] = 0;
 		if (callsys(as, av) > 1) {
+#endif
 			cflag++;
 			eflag++;
 			continue;

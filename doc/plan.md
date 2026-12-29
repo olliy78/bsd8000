@@ -47,7 +47,18 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 ## 4. Key design decisions
 
-- **Compiler:** `c0` of 2.11BSD, with `c1`, `c2`, `as`, `ld` of mutos8k extended to match. Foreign Z8000 compilers serve for comparison only; their licences are unclear or their model is segmented.
+- **Tool chain, base text:** 2.11BSD PL500, in text and behaviour, wherever it has a program of that kind (*owner, 2026-12-29*). mutos8k supplies what is specific to the Z8000, set in under `#ifdef z8001` or in files beside the originals (table below). Foreign Z8000 compilers serve for comparison only; their licences are unclear or their model is segmented.
+
+| Program | Base text | From mutos8k |
+|---|---|---|
+| `cc`, `cpp`, `c0` | PL500 | Z8001 settings only |
+| `c1` | PL500 (`c12.c`, `c1.h` and most of the rest in place) | addressing, registers, code templates, output syntax |
+| `c2` | to be decided in M0.5: PL500 has the V7 optimizer for the PDP-11, the one of mutos8k differs from V7 in most lines | the optimizer itself |
+| `as` | mutos8k; the PL500 one is PDP-11 assembler text | all of it; options, messages and object format follow PL500 |
+| `ld` | PL500 | relocation, `E8xx` magic numbers, overlay thunks |
+| `nm`, `ar`, `ranlib`, `size`, `strip`, `symorder`, `symcompact`, `strcompact` | PL500 | magic numbers and byte order only |
+| `adb` | PL500 | instruction printing, registers, stack trace |
+
 - **Process model:** non-segmented, 16-bit pointers, 64 KB text and 64 KB data as on the PDP-11. Calling convention stays that of MUTOS (`csv`/`cret`, frame pointer r14, register variables r13 to r8).
 - **Byte order:** native big-endian everywhere, including the file system on disk. PDP-11 disk images are therefore not interchangeable. *Decision*
 - **Object format:** symbols with a string table (`n_strx`), as in PL500 `nlist.h`; magic numbers stay `E807`, `E810`, `E811`, `E831`. `nm`, `ld`, `ar`, `ranlib`, `strip` and `adb` share one definition.
@@ -68,7 +79,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 | M0.2 | Build `c0` of PL500 for the host: compiled by the MUTOS tools into a Z8000 program that runs under `m8krun`, so that its arithmetic has 16 bits; its output is a documented intermediate file. | c0 accepts known programs, rejects wrong ones with a message and exit code | c0 output of `ccom/TEST` stable over repeated runs | done 2026-12-29: text 29,696, data 4,192, BSS 3,888 bytes (`-O`) |
 | M0.3 | Write down the `c0`/`c1` interface: type field (4 instead of 3 bits), new types, all operators with their numbers ([ccom.md](ccom.md)). | decoder reads every c0 output of the corpus to the last byte; operator tables of c0 and c1 compared by a test | - | done 2026-12-29 |
 | M0.3a | Z8001 settings in `c0`: frame, register variables, byte position of `char` arguments, character constants (list in `ccom.md`, section 5). Added on 2026-12-29: missing in the first version of the plan. | intermediate files show the right offsets and registers; without `z8001` the output is that of the original | with M0.4 | done 2026-12-29; found a silent loss of bit fields |
-| M0.4 | Extend `c1`: type field, `unsigned char`, `unsigned long`, `void`, unsigned division, modulus, shift and comparison. | one small program per new type and operator, expected assembler properties | results of these programs under `m8krun` | open |
+| M0.4 | `c1` of PL500 with the Z8000 code generation of mutos8k: type field, `unsigned char`, `unsigned long`, `void`, unsigned division, modulus, shift and comparison. | one small program per new type and operator, expected assembler properties | results of these programs under `m8krun` | open |
 | M0.5 | Run a set of small programs through `c0`, `c1`, `c2`, `as`, `ld` and execute them under `m8krun`; compare results with the same programs built by the host `cc`. For this probe names may still be cut to 8 characters, if collisions are reported. | name collision report | programs through c0, c1, c2, as, ld and `m8krun`, compared with the host compiler | open |
 | M0.6 | Compile `sys/sys`; record text, data and BSS per module, with and without `c2`. | list of modules that must compile, with sizes as a ceiling | assembling every module | open |
 | M0.7 | Estimate the kernel data space: BSS and tables for 2, 4 and 6 users, without network. | estimator checked against a hand-counted structure | - | open |
@@ -79,7 +90,8 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 | Package | Content | Unit tests | System tests | State |
 |---|---|---|---|---|
-| M1.1 | String table and names of 32 characters in `c1`, `c2`, `as`, `ld`; then `nm`, `ar`, `ranlib`, `strip`, `size`. | object file reader and writer round trip; names that differ only at character 9, 32 and 33 | link and run programs with long names | open |
+| M1.0 | `cpp` and `cc` of PL500 for the Z8001: long macro names, `#elif`, the options of 2.11BSD. Added on 2026-12-29: missing in the first version of the plan. | macro names that differ only at character 9; nested conditions; wrong input gives message and exit code | preprocessed text of `sys/sys` compared with the host preprocessor | open |
+| M1.1 | String table and names of 32 characters in `c1`, `c2`, `as`; `ld`, `nm`, `ar`, `ranlib`, `strip`, `size` of PL500 for the Z8001. | object file reader and writer round trip; names that differ only at character 9, 32 and 33 | link and run programs with long names | open |
 | M1.2 | Runtime helpers: long and unsigned long arithmetic, shifts, `csv`/`cret`, overlay thunks. | each helper against host arithmetic, edge values and random values | programs using them under `m8krun` | open |
 | M1.3 | Kernel link in `ld`: base and overlays, map file, a check for calls that would leave an overlay from interrupt level. | overlay map, forbidden calls, overflow of base, overlay and data | overlaid program under `m8krun` | open |
 | M1.4 | One command builds the tool chain; output identical on repeated builds. | - | two builds in different directories are identical | open |

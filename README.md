@@ -41,7 +41,8 @@ How the sources were imported, and what was left out:
 * PDP-11 code stays in place; Z8001 code goes next to it (`usr/src/sys/z8001`
   beside `usr/src/sys/pdp`).  Shared files are changed as little as possible,
   so that later patch levels still merge.
-* Every change comes with a test.
+* Every change comes with a test; a regression test runs before every merge
+  ([doc/plan.md](doc/plan.md), section 7).
 
 ## Related projects
 

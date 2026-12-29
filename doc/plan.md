@@ -1,111 +1,222 @@
-# Plan: 2.11BSD PL500 on the Z8001 with the EM1024 MMU
+# BSD 8000: porting 2.11BSD PL500 to the Z8001 with the EM1024 MMU
 
-As of 2026-12-28.  Facts are marked *measured* or *assumed*; everything else is
-intent.  "MUTOS-plus" is the V7 system of the MUTOS 8000 project (mutos8k).
+**Status:** approved by the owner on 2026-12-29; work packages carry their state in section 5.
 
-## 1. Goal and limits
+Marking: *measured* = read or measured in the sources; *assumed* = to be checked; *decision* = proposal, open to change.
 
-A multi-user 2.11BSD for the robotron A5120.16, as close to the original as the
-hardware allows.
+## 1. Goal
 
-* Required hardware: EM1024 board with its mapper, GIDE hard disk.  There is no
-  version for the EM256 and none for diskettes.
-* Left out at first: networking, quotas.  INGRES is not part of the import.
-* MUTOS-plus continues independently, with its own plan.
+- A multi-user 2.11BSD for the robotron A5120.16, as close to the original as the hardware allows.
+- **Done means:** boots from the GIDE disk, several logins, `csh` with job control, `vi`, `fsck`, and the system rebuilds its own kernel and compiler.
+- Required: EM1024 with mapper, at least 1 MB, GIDE disk. No EM256, no diskette system.
+- Not in the first release: networking, quotas, INGRES, Fortran, Pascal.
+- MUTOS-plus continues on its own plan. This project takes from it but does not hold it up.
 
-## 2. Rules
+## 2. Ground rules
 
-* `211bsd` holds original sources only.  Z8001 code goes next to the PDP-11 code
-  (`usr/src/sys/z8001`); shared files change as little as possible.
-* Parts taken from mutos8k are copied, naming the commit they come from.
-* The emulator and the DiskTool stay in the separate project a5120emu.
-* Every change comes with a test.  Documentation separates measured facts from
-  assumptions.
+- `211bsd` holds original sources only. Z8001 code goes next to PDP-11 code: `sys/z8001` beside `sys/pdp`, `lib/libc/z8001` beside `lib/libc/pdp`.
+- Shared files change as little as possible, under `#ifdef z8001` where behaviour differs, so later patch levels still merge.
+- Parts from mutos8k are copied once, with the commit they come from, and then live here.
+- The emulator and the DiskTool stay in a5120emu and are called, never copied.
+- Every change has a test that fails without it. Host tests first, guest tests for whatever needs the machine.
+- Documentation, code and commit messages are in English. *Decision*
 
-## 3. What is there
+## 3. Starting point
 
-| Need | Starting point |
-|---|---|
-| C front end | `c0` of PL500: names up to 32 characters, `unsigned char/long`, `void` |
-| Code generator, optimizer | `c1`, `c2` of mutos8k, from the same V7 compiler line |
-| Assembler, linker | `as`, `ld` of mutos8k; `ld` already links program overlays |
-| Machine-dependent kernel | MUTOS-plus: traps, context switch, mapper, swap, floating point emulation |
-| Disk, terminal, printer | mailbox drivers of MUTOS-plus and its U880 side |
+### 3.1 What 2.11BSD brings (*measured* in PL500)
+- Kernel: about 37,000 lines in `sys/sys` and `sys/pdp`. `sys/pdp` has 9,800 lines, a good half of them assembler, including network and PDP-11 device support we do not need.
+- The kernel is already linked with overlays: `Make.sunix` sorts the modules into a base and numbered overlays.
+- Buffers, clists and the name cache live **outside** the kernel data space and are reached through a movable 8 KB window (`mapin`/`mapout`, `mapseg5`). This suits the mapper well.
+- Tables follow `MAXUSERS`. With 6 users: 52 processes, 32 texts, 96 inodes, 96 files, 22 callouts.
+- User programs: separate I/D, up to 15 overlays, 30 open files, 5,120 bytes of `exec` arguments.
+- libc has 59 PDP-11 assembler files. About 20 are arithmetic helpers and string routines that can start as C.
+- The compiler `lib/ccom` is the Ritchie compiler: names of 32 characters, `unsigned char/long`, `void`; its own test set is in `ccom/TEST`.
 
-The interface from `c0` to `c1` was compared at patch level 431 (*measured*):
-of 167 constants common to both `c1.h`, 163 are equal.  The other four follow
-from the wider type field (4 instead of 3 bits).  Some operator numbers have
-different meanings, for example 107 (`PTOI1` there, `ZRSH` in mutos8k).
+### 3.2 What mutos8k brings (*measured* there)
+- `c1`, `c2`, `as`, `ld` for the Z8000, from the same V7 line; `ld` links program overlays (`E831`).
+- A kernel for this board: traps, context switch, three memory pieces per process, shared text, overlays, swapping, 4 MB addressing, floating point emulation.
+- `m8krun`, which runs guest programs on the host. The MUTOS kernel build takes one to two minutes there instead of about 15 in the guest.
+- `hostc2`, the optimizer as a host program, and `kregress`, the kernel regression method.
+- The U880 side `mutoscpa` and the loader `M8KBOOT`: console, printer, clock and disks through a mailbox.
 
-## 4. Milestones
+### 3.3 What the hardware gives and lacks
+- 4 KB pages, separate I and D tables, valid and write protection per page, supervisor accesses mapped too, up to 4 MB.
+- No supervisor mode: 2.11BSD networking runs there on the PDP-11 and needs another layout here.
+- No instruction restart: an access to an invalid page cannot be repeated. The warning zone of the mapper replaces this for stack growth.
+- The board exists only in the emulator and in simulation. All results are emulator results until it is built.
+
+## 4. Key design decisions
+
+- **Compiler:** `c0` of 2.11BSD, with `c1`, `c2`, `as`, `ld` of mutos8k extended to match. Foreign Z8000 compilers serve for comparison only; their licences are unclear or their model is segmented.
+- **Process model:** non-segmented, 16-bit pointers, 64 KB text and 64 KB data as on the PDP-11. Calling convention stays that of MUTOS (`csv`/`cret`, frame pointer r14, register variables r13 to r8).
+- **Byte order:** native big-endian everywhere, including the file system on disk. PDP-11 disk images are therefore not interchangeable. *Decision*
+- **Object format:** symbols with a string table (`n_strx`), as in PL500 `nlist.h`; magic numbers stay `E807`, `E810`, `E811`, `E831`. `nm`, `ld`, `ar`, `ranlib`, `strip` and `adb` share one definition.
+- **Kernel text:** a resident base plus overlays switched by rewriting mapper entries. Interrupt handlers, traps, scheduler, disk and terminal drivers stay in the base.
+- **Kernel data:** one 64 KB data space. Buffers, clists and name cache stay outside and are reached through page windows that replace segment 5.
+- **Click size:** `ctob`/`btoc` keep 64-byte clicks for the shared code; allocation is rounded to 4 KB pages in the machine-dependent part. To be confirmed in M2.
+- **System calls:** `sc` with the PL500 call numbers. Error return and register use are fixed in M2, before libc is written.
+- **Signals:** the kernel records the overlay number in the signal frame, as in MUTOS-plus, which closes a gap 2.11BSD itself documents.
+- **Disk:** `DEV_BSIZE` is 1,024 bytes, the U880 side transfers 512-byte blocks; the driver converts. One partition is one 8 MB CP/A drive at first.
+
+## 5. Milestones
 
 ### M0: compiler probe on the host
 
-* Join `c0` of PL500 with `c1` of mutos8k: type field, new types, unsigned
-  operators, clashing operator numbers.
-* Run small generated programs on the Z8000 core on the host.
-* Compile `sys/sys`; measure text and data per module.
+| Package | Content | Unit tests | System tests | State |
+|---|---|---|---|---|
+| M0.1 | Project frame: `tools/`, `tests/`, a locator for a5120emu and `m8krun`, `./mk test`. | locator finds or reports missing parts | `./mk test` green on a clean checkout | open |
+| M0.2 | Build `c0` of PL500 as a host program; its output is a documented intermediate file. | c0 accepts known programs, rejects wrong ones with a message and exit code | c0 output of `ccom/TEST` stable over repeated runs | open |
+| M0.3 | Write down the `c0`/`c1` interface: type field (4 instead of 3 bits), new types, all operators with their numbers. Known clash: 107 is `PTOI1` there and `ZRSH` in mutos8k. | decoder reads every c0 output of the corpus to the last byte; operator tables of c0, c1 and c2 compared by a test | - | open |
+| M0.4 | Extend `c1`: type field, `unsigned char`, `unsigned long`, `void`, unsigned division, modulus, shift and comparison. | one small program per new type and operator, expected assembler properties | results of these programs under `m8krun` | open |
+| M0.5 | Run a set of small programs through `c0`, `c1`, `c2`, `as`, `ld` and execute them under `m8krun`; compare results with the same programs built by the host `cc`. For this probe names may still be cut to 8 characters, if collisions are reported. | name collision report | programs through c0, c1, c2, as, ld and `m8krun`, compared with the host compiler | open |
+| M0.6 | Compile `sys/sys`; record text, data and BSS per module, with and without `c2`. | list of modules that must compile, with sizes as a ceiling | assembling every module | open |
+| M0.7 | Estimate the kernel data space: BSS and tables for 2, 4 and 6 users, without network. | estimator checked against a hand-counted structure | - | open |
 
-**Gate.**  Go on only if the generated programs compute correctly and the kernel
-data, with buffers and tables, fits into a 64 KB data space.  Otherwise this
-plan changes.
+- **Gate G0:** all test programs compute correctly; every non-network module of `sys/sys` compiles; estimated kernel data, u area and windows fit into 64 KB with at least 4 KB to spare. Otherwise the plan is revised before any kernel work.
 
 ### M1: tool chain
 
-* Names of up to 32 characters in `c1`, `c2`, `as`, `ld`, `nm`, `ar` and in the
-  object format.
-* Everything builds on the host.
-* Proof: test set on the Z8000 core, and the tests in `usr/src/lib/ccom/TEST`.
+| Package | Content | Unit tests | System tests | State |
+|---|---|---|---|---|
+| M1.1 | String table and names of 32 characters in `c1`, `c2`, `as`, `ld`; then `nm`, `ar`, `ranlib`, `strip`, `size`. | object file reader and writer round trip; names that differ only at character 9, 32 and 33 | link and run programs with long names | open |
+| M1.2 | Runtime helpers: long and unsigned long arithmetic, shifts, `csv`/`cret`, overlay thunks. | each helper against host arithmetic, edge values and random values | programs using them under `m8krun` | open |
+| M1.3 | Kernel link in `ld`: base and overlays, map file, a check for calls that would leave an overlay from interrupt level. | overlay map, forbidden calls, overflow of base, overlay and data | overlaid program under `m8krun` | open |
+| M1.4 | One command builds the tool chain; output identical on repeated builds. | - | two builds in different directories are identical | open |
 
-### M2: design of the machine-dependent part
+- **Proof:** `ccom/TEST`, a random expression test against the host compiler, and round trips through `as` and `ld`.
 
-* Memory map, kernel overlays through the mapper, u area, traps, system call
-  interface, signal frame.
-* The result is a document, no code.
+### M2: design of the machine-dependent part (document only)
+
+| Package | Content | Unit tests | System tests | State |
+|---|---|---|---|---|
+| M2.1 | Function by function list of `sys/pdp`: keep, rewrite, drop. | every function of `sys/pdp` appears in the list (script) | - | open |
+| M2.2 | Memory map: fixed addresses of the U880 side, kernel data, u page, windows, base text, overlay area, physical layout for 1 and 4 MB. | memory map in a machine-readable file, checked for overlaps | map agrees with the emulator board | open |
+| M2.3 | u area: contents, kernel stack size (2 KB on the PDP-11), stack overflow check. | size of `struct user` from the compiler | - | open |
+| M2.4 | Interfaces: trap frame, system call, signal frame, `ptrace`, core file, `vfork`. | structure offsets in C and assembler agree | - | open |
+| M2.5 | Interrupt levels: mapping of `spl0` to `spl7` onto the vectored interrupts of the Z8001. | table of `spl` levels complete | - | open |
+
+- **Gate G1:** owner's review of the document.
 
 ### M3: the kernel starts
 
-* Console, clock, disk through the existing U880 side, root file system mounted.
-* The host needs a way to make a 2.11BSD root file system by then.
-* Proof in the emulator: the kernel prints its start messages, mounts the root
-  and gets as far as starting `/etc/init`.
+| Package | Content | Unit tests | System tests | State |
+|---|---|---|---|---|
+| M3.1 | Host tool that creates, fills and checks a 2.11BSD file system (1 KB blocks, long names, big-endian). | inode, directory, indirect block and free list code; damaged images are detected | create, fill, read back, check; random file trees | open |
+| M3.2 | Configuration: `config` for the new machine, generated files, kernel make file with overlays. | `config` output against expected files | kernel links, table and overlay checks pass | open |
+| M3.3 | Start code, traps, interrupts, clock, console output, `panic` with register dump. | trap frame layout | start messages, `panic` on purpose, clock rate | open |
+| M3.4 | Memory: `coremap`, page windows, `copyin`/`copyout`, `fubyte`, buffers and clists outside the data space. | `coremap` and page arithmetic on the host | copy routines at page and segment borders, bad addresses give `EFAULT` | open |
+| M3.5 | Disk driver for the mailbox, root mount, `/etc/init` started. | block number arithmetic | read, write, read back; error injection from the emulator; `init` starts | open |
+
+- **Proof:** in the emulator, start messages, mounted root and a tiny static `init` that prints a line and reads one back; on 1 MB and 4 MB, also with random memory at power-on.
 
 ### M4: shell
 
-* libc: Z8001 versions of the PDP-11 assembler sources (59 `.s` files).
-* `init`, `sh`, basic commands; `fork`, `vfork`, `exec`, swapping, signals.
-* The DiskTool learns the 2.11BSD file system (in a5120emu).
+| Package | Content | Unit tests | System tests | State |
+|---|---|---|---|---|
+| M4.1 | libc for the Z8001: system call stubs, `crt0`, `setjmp`, signal trampoline; string routines in C first, assembler later where measurement asks for it. | string and conversion routines against the host | each system call once in the guest, with one error case | open |
+| M4.2 | Process life cycle: `fork`, `vfork`, `exec` with all four formats, `exit`, `wait4`, `sbrk`, stack growth. | - | `fork`, `vfork`, `exec`, `wait4` in loops; memory balance returns to its start value | open |
+| M4.3 | Swapping, shared text, full memory and full swap without `panic`. | swap map arithmetic | load beyond memory and beyond swap, no `panic` | open |
+| M4.4 | Signals with masks and signal stack, pipes, `select`, `ptrace`. | - | signal masks, signal in an overlay, pipes, `select`, `ptrace` | open |
+| M4.5 | `sh` and about 40 basic commands. | host runs of the commands under `m8krun` | scripted shell session | open |
+| M4.6 | DiskTool support for the file system, in a5120emu. | DiskTool against the tool of M3.1, both directions | image written by the guest | open |
+
+- **Proof:** scripted shell session, process and memory balance after load, `icheck`/`fsck` clean after every run.
 
 ### M5: multi-user system
 
-* `getty`, `login`, `csh` with job control, `vi`, `fsck`, `cron`.
-* Load tests and a regression set modelled on `kregress` of MUTOS-plus.
+| Package | Content | Unit tests | System tests | State |
+|---|---|---|---|---|
+| M5.1 | Terminal driver with several lines, `getty`, `login`, `passwd`, `termcap` entry for the A5120 screen. | - | several logins, special characters, hang-up | open |
+| M5.2 | `csh` with job control, `ex`/`vi`, `more`, `Mail`, `cron`, `lpr`. | - | stop, background and continue jobs; `vi` screen contents | open |
+| M5.3 | `fsck`, `dump`, `restor`, `tar`, clean shutdown and reboot. | - | `fsck` repairs prepared damage; dump and restore round trip | open |
+| M5.4 | The remaining programs in groups; a list states for each: runs, runs with limits, not ported and why. | - | at least one typical call per program, compared with a reference | open |
+| M5.5 | Regression set in stages, on the pattern of `kregress`, with deliberately broken kernels as counter-checks. | stage selection | broken kernels are detected | open |
 
-### M6: self-hosting
+- **Proof:** three logins under load for a long run, and the full regression set.
 
-* Compiler and kernel build themselves in the guest, up to a fixed point.
+### M6: self-hosting and release
 
-### M7: later
+| Package | Content | Unit tests | System tests | State |
+|---|---|---|---|---|
+| M6.1 | Tool chain built in the guest equals the host build byte for byte. | - | byte comparison | open |
+| M6.2 | Kernel built in the guest equals the host build, and the kernel it produces builds the same again. | - | byte comparison, two generations | open |
+| M6.3 | Disk image, installation guide, list of differences from 2.11BSD. | - | installation from the image alone, following the guide | open |
 
-* Networking (SLIP), and real hardware once the board is built.
+- **Release 1.0.**
 
-## 5. Risks
+### M7: afterwards
+- Networking over SLIP, without supervisor mode; design first.
+- Real hardware, once the board is built: board test, then the regression set.
+- Larger partitions than 8 MB.
 
-* **Kernel text.**  60 files of `sys/sys` at patch level 431 gave 92.8 KB of text
-  with another Z8000 compiler, without optimizer, drivers and machine-dependent
-  part (*measured*).  The kernel needs overlays.
-* **Kernel data.**  Not measured; decided by the gate after M0.
-* **No instruction restart.**  The Z8001 cannot repeat an aborted instruction.
-  The stack can only grow through the warning zone of the mapper.
-* **Disk space.**  Four drives of 8 MB hardly hold the system and all sources
-  (*assumed*).
-* **Speed** at 4 to 8 MHz is not measured.
-* **Hardware.**  The EM1024 exists only in the emulator and in simulation so far.
+## 6. Order and dependencies
 
-## 6. Status
+- M0 comes first and alone. After G0, M1 and M2 can run side by side.
+- M3.1 needs nothing from M1 and can be brought forward.
+- M4.6 and larger partitions need work in a5120emu; they do not block M4.
+- Changes that MUTOS-plus makes to `c1`, `as` or `ld` are looked through at the start of M1 and again before M6, not continuously.
 
-| Milestone | Status |
-|---|---|
-| Import of PL500 | done 2026-12-28, [import_pl500.md](import_pl500.md) |
-| M0 | next |
-| M1 to M7 | open |
+## 7. Tests
+
+**Rule:** no change without a test that fails without it.  Each package plans its unit and system tests before the code is written (columns in
+section 5) and lists the results when it is finished.
+
+### 7.1 Kinds of tests
+
+| Kind | What | Where |
+|---|---|---|
+| Unit | compiler passes, object format, file system tool, tables, overlay checks, arithmetic helpers | host, `tests/`, pytest |
+| System, host | whole tool chain, libc and commands under `m8krun`; it emulates MUTOS system calls, so from M4 on it needs a 2.11BSD call interface (*assumed* to be a manageable extension) | host |
+| System, guest | start, process, memory, signal, terminal and disk tests in the emulator, always on copies of the disk images | emulator, marker `guest` |
+| Counter-check | each important test is shown to fail with a deliberately wrong compiler, kernel or program | with the test |
+| Measurement | kernel text, data and reserve, start time, `fork`, `exec`, context switch, disk rate; kept from M3 on | `doc/` |
+
+Skipped tests do not count as passed; their number and reason are reported.  Expected values are never adjusted to a wrong result.
+
+### 7.2 Regression test before every merge
+
+Each package is developed on its own branch.  It is merged into `main` only after the regression set has passed **on the state that will be
+merged**, that is with the current `main` already merged in.
+
+| Stage | Contents | When |
+|---|---|---|
+| R0 | all host unit tests; imported originals untouched except for listed files | every commit |
+| R1 | R0, all host system tests, compile run over `sys/sys` with sizes compared to the last merged state | before every merge |
+| R2 (from M3) | R1, kernel build, start, process, memory and disk tests on 1 MB and 4 MB | before every merge that touches kernel, libc or tool chain |
+| R3 (from M5) | R2, long load run, counter-checks with broken kernels, guest build compared with the host build | before a milestone or release |
+
+`./mk regress` runs the highest stage that exists and writes a summary.  A red or skipped test blocks the merge unless its cause is known, written
+down and unrelated to the package.  A fault found later first gets a test, then its fix.
+
+## 8. Risks and answers
+
+- **Kernel data does not fit.** Most serious; tested first (G0). Answers: smaller tables, more tables behind windows.
+- **Kernel text.** At patch level 431, 60 files of `sys/sys` gave 92.8 KB with another Z8000 compiler, no optimizer, no drivers (*measured*). Overlays are certain; the open question is how often they switch. A program overlay switch costs about 180 µs in MUTOS-plus at 4 MHz (*measured*).
+- **`c1` errors.** Unsigned long and byte types are new ground. Answer: random tests against the host compiler before any kernel work.
+- **Stack growth.** An instruction may touch memory far below the stack pointer. Answer: warning zone as in MUTOS-plus, compiler checks large frames on entry if needed.
+- **Speed.** Not known at 4 to 8 MHz; measured from M3 on, disk and overlay switches first.
+- **Disk space.** Four drives of 8 MB hold the system, hardly all sources (*assumed*). Answer: sources on the host until partitions grow.
+- **PL500 is new.** Corrections are likely; they go to `211bsd` first and are merged.
+- **Licences.** Files with restrictive notices stay out; each program is looked at when it is ported.
+
+## 9. How the work is done
+
+* **Agents:** packages with a clear task and a testable result (implementation plus tests) go to Sonnet 5.6 agents where that is sensible.  The main
+  session cuts the packages, writes the task, reviews the changes, repeats the acceptance tests itself, writes the documentation, commits and merges.
+* **Not delegated:** design decisions (M2, gates G0 and G1), interfaces between packages, and anything smaller than the task description would be.
+* **Rules for agents:** own git worktree and branch; the files of the package are named; no commit, push, stash or documentation changes; long runs in
+  the background with a time limit; the report gives commands, results, counter-checks, deviations and open points.
+* **Parallel work** only on separate files.
+* **After each package:** state and results in section 5 and in the document of the package, regression test, merge with `--no-ff`.
+* **Pushing to GitHub** only when the owner asks for it.
+
+## 10. Owner's decisions
+
+The plan was approved without answers to the questions below.  Work proceeds on the proposals; each can still be changed.
+
+| Question | Assumed until decided otherwise | Needed by |
+|---|---|---|
+| File system on disk big-endian, not readable by a PDP-11 | yes | M3.1 |
+| Memory | 1 MB and 4 MB both supported, 4 MB recommended | M2.2 |
+| Version names | 0.1 at M3, 1.0 at M6 | M3 |
+| Push to GitHub | not before the owner asks | - |

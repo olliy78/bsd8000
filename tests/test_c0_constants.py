@@ -59,9 +59,9 @@ def test_integer_constants(stage1, tmp_path):
     assert not wrong, wrong
 
 
-CHARS = [("'a'", 97), ("'\\0'", 0), ("'\\n'", 10), ("'\\377'", 255), ("'\\200'", 128),
-         # two characters: in memory order, on this big endian machine the first one is the high byte
-         ("'ab'", 0x6162)]
+CHARS = [("'a'", 97), ("'\\0'", 0), ("'\\n'", 10), ("'\\377'", 0xffff), ("'\\200'", 0xff80), ("'\\177'", 127),
+         # two characters: the first one in the low byte, as on the PDP-11 (doc/ccom.md, section 5)
+         ("'ab'", 0x6261), ("'\\377a'", 0x61ff), ("'a\\377'", 0xff61)]
 
 
 @pytest.mark.parametrize("literal,value", CHARS)
@@ -69,22 +69,11 @@ def test_character_constants(stage1, tmp_path, literal, value):
     assert c0util.constant(stage1, str(tmp_path), literal) == (c0util.CON, INT, value)
 
 
-def test_character_constants_as_the_seed_compiler(seed, tmp_path):
-    """the values above are those of the seed compiler itself, whose char is unsigned (it has no two character
-    constants, so those are left out)"""
-    single = [(c, v) for c, v in CHARS if c != "'ab'"]
-    text = 'main() { printf("%s\\n", %s); exit(0); }\n' % (" ".join(["%d"] * len(single)), ", ".join(c for c, _ in single))
-    (tmp_path / "c.c").write_text(text)
-    obj = tc.compile(str(tmp_path / "c.c"), str(tmp_path), seed).path
-    program = tc.link([obj], str(tmp_path / "c"), seed).path
-    assert tc.run_guest(program, [], str(tmp_path)) == (0, " ".join(str(v) for _, v in single) + "\n")
-
-
 @pytest.mark.system
-def test_character_constant_without_the_edit_is_wrong(seed, tmp_path, monkeypatch):
-    """counter-check: without the getcc edit the value of 'a' is lost"""
-    monkeypatch.setitem(tc.BOOTSTRAP_EDITS, "c00.c", tc.BOOTSTRAP_EDITS["c00.c"][:1])
-    broken = seed.replace(c0=tc.build_c0(seed, outdir=str(tmp_path / "c0"), opt=False))
+def test_the_original_getcc_is_wrong_here(seed, tmp_path):
+    """counter-check: the text for the PDP-11, compiled for this machine, loses the value of 'a'"""
+    edit = {"c00.c": [("#ifdef z8001\n\t/*\n\t * The same values", "#ifdef never\n\t/*\n\t * The same values")]}
+    broken = seed.replace(c0=tc.build_c0(seed, outdir=str(tmp_path / "c0"), opt=False, edits=edit))
     assert c0util.constant(broken, str(tmp_path / "t"), "'a'") == (c0util.CON, INT, 0)
 
 

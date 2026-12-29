@@ -53,13 +53,20 @@ mutos8k adapted its `c0` in these places; PL500 needs the same, under `#ifdef z8
 |---|---|---|
 | first automatic variable `STAUTO` | -8 (three registers, overlay number) | -12 (`csv` saves r8 to r13); the overlay number is not in the frame (M1.3) |
 | register variables | `regvar` from 5, three registers | `regvar` from 14 down to 8, six registers; limit `regvar<9` in `goodreg` |
-| `SETREG` | tells `c1` how many registers are left | not emitted: work registers r0 to r7 are apart from the register variables |
+| `SETREG` (macro `SETNREG`) | tells `c1` how many registers are left | not emitted: work registers r0 to r7 are apart from the register variables |
 | `char` argument on the stack | at the address of its word | in the low byte, that is address + 1; same for `unsigned char`, also when copied to a register variable |
 | character constant | bytes stored into a word through a pointer (`mapch`, `ccp`) | compute the value; with two characters keep the PDP-11 value (first character in the low byte), so that shared code keeps its numbers |
-| evaluation order `*cp++ = block(..., *--cp, ...)` | relies on the PDP-11 compiler | write in two statements |
-| tests for a null tree in `chkfun`, `disarray` | reads address 0 | explicit test |
+| evaluation order `*cp++ = block(..., *--cp, ...)` in `build` (`c01.c`) | relies on the PDP-11 compiler | *measured:* compiled by the Z8000 compiler, `c0` drops the `FSEL` of every bit field without a message.  Written in two statements, for all machines |
 
-The last two are errors in the C text that the PDP-11 compiler happens to hide.  They are changed without `#ifdef`.
+mutos8k also tests for a null tree in `chkfun`; PL500 tests in `disarray`, and no failing case is known, so nothing is changed there.
+
+State: done (M0.3a), `tests/test_c0_z8001.py`.  Without `z8001` the preprocessed text of `c0` is that of PL500, except for the correction
+in the last line of the table.
+
+### Plain `char` is signed
+
+*Decision:* as on the PDP-11, because the shared 2.11BSD sources were written for it; `'\377'` is -1.  MUTOS 8000 has an unsigned `char`, so
+`c1` has to extend the sign (M0.4).  `c0 -u` gives an unsigned plain `char` where size matters and the code allows it.
 
 ## 6. Conventions of the generated code (from mutos8k, kept)
 

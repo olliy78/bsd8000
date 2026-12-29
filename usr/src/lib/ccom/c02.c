@@ -108,7 +108,7 @@ cfunc()
 	sloc = isn;
 	isn += 2;
 	outcode("BBS", PROG, RLABEL, funcsym->name);
-	regvar = 5;
+	regvar = REGTOP;
 	autolen = STAUTO;
 	maxauto = STAUTO;
 	blklev = 1;
@@ -323,7 +323,7 @@ stmt:
 			if ((o=symbol())==RBRACE) {
 				autolen = sauto;
 				if (sreg!=regvar)
-					outcode("BN", SETREG, sreg);
+					SETNREG(sreg);
 				regvar = sreg;
 				blkend();
 				return;
@@ -728,6 +728,11 @@ funchead()
 			endtree(st);
 		} else
 			cs->hclass = AUTO;
+#ifdef z8001
+		/* passed as an int, whose low byte is the second one */
+		if (cs->hclass==AUTO && (cs->htype==CHAR || cs->htype==UNCHAR))
+			cs->hoffset++;
+#endif
 		prste(cs);
 	}
 	for (pl=0; pl<HSHSIZ; pl++) {
@@ -736,7 +741,7 @@ funchead()
 				error("Not an argument: %s", cs->name);
 		}
 	}
-	outcode("BN", SETREG, regvar);
+	SETNREG(regvar);
 }
 
 blockhead()
@@ -747,7 +752,7 @@ blockhead()
 	blklev++;
 	declist(0);
 	if (r != regvar)
-		outcode("BN", SETREG, regvar);
+		SETNREG(regvar);
 }
 
 /*

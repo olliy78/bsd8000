@@ -39,6 +39,15 @@ static	char	sccsid[] = "@(#)c0.h	2.1 (2.11BSD) 2026/1/26";
 #define	STAUTO	(-6)	 offset of first auto variable */
 int	STAUTO;
 #define	STARG	4	/* offset of first argument */
+#ifdef z8001
+#define	REGTOP	14	/* register variables r13 ... */
+#define	REGMIN	9	/* ... to r8: smallest regvar with one left */
+#define	SETNREG(n)	/* work registers are separate: c1 need not know */
+#else
+#define	REGTOP	5	/* register variables r4 ... */
+#define	REGMIN	3	/* ... to r2: smallest regvar with one left */
+#define	SETNREG(n)	outcode("BN", SETREG, n)
+#endif
 #define	DCLSLOP	512	/* Amount trees lie above declaration stuff */
 
 

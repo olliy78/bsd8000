@@ -8,9 +8,9 @@ pseudo-terminals and drivers; `c1` of M0.4.  Preprocessed with the host's `cpp` 
 | | Bytes |
 |---|---|
 | without optimizer | 104,474 |
-| with the MUTOS `c2` | about 86,300 |
+| with `-O` (`c2` of M0.5) | 86,706 |
 
-The optimizer value is only an indication: that `c2` still makes errors (M0.5).  The largest modules without optimizer are `tty.c` 10,152,
+The largest modules without optimizer are `tty.c` 10,152,
 `ufs_namei.c` 7,456, `ufs_syscalls.c` 6,026 and `kern_sysctl.c` 5,412.  The kernel therefore needs overlays, as planned.
 
 ## Data space

@@ -97,8 +97,25 @@ model; three more random sets with 3,543 cases as well.  `c0` compiled with this
 
 ### Known problems
 
-* **Optimizer:** with the MUTOS `c2` (`-O`) 13 of the 1,181 cases are wrong.  One cause: `c2` drops `ldl rr4,rr2` although r5 is used afterwards.
-  The code of `c1` alone is right.  M0.5.
 * `while (*p++ = *q++)` extends the byte without need; the result is right.
 * As in PL500: an unsigned long constant of 2^31 and more becomes a negative `double`; `signed >> unsigned` shifts logically only where
   `c1` still sees the type of the count.  The model leaves these cases out.
+
+## 8. `c2` for the Z8001 (M0.5)
+
+Base is the PL500 text of `c20.c` and `c2.h` with `#ifdef z8001`: input, output, jumps, code motion, loops.  The data flow, which PL500 has in
+`c21.c`, is in `usr/src/lib/c2/z8001/`: `c21.c` (registers, memory, flags) and `c22.c` (branches, lengths, lists).  Names and method are
+those of PL500.  Options and statistics (`-n`) are unchanged.
+
+* The MUTOS `c2` is not used: 13 of the 1,181 operator cases were wrong with it, and it never ends on some input.  Example of the error:
+  `ldl rr4,rr2 / ld r4,r5 / ld r3,r4 / sub r2,r3` became `sub r2,r5`, but the load of rr4, and with it r5, was removed.
+* Register pairs, quadruples and byte halves are kept as sets of bytes; a write to one part removes what is known of all others.
+* A store through a pointer removes what is known of memory; an instruction that `c2` does not know removes everything.
+* As in PL500, a second read of the same place is dropped.  `while (*p == 0) ;` still reads each time, but two reads in a row of a device
+  register become one.  Drivers must not be compiled with `-O` where that matters.
+
+*Measured* 2026-12-29: all 1,181 operator cases are right with `-O`; `c2` compiled with itself writes the same output as before on the whole
+corpus; kernel (68 files) 104,474 bytes of text without, 86,706 with `-O` (MUTOS `c2`: 86,266, with errors).
+
+While testing `c2`, two errors of `c1` were found and corrected: behind a byte comparison a condition tested only the low byte of a function
+result (`c == d && f()`), and `if (l += 0)` with a `long` tested old flags (`tests/test_c1_cond.py`).

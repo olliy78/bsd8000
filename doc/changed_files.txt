@@ -1,5 +1,7 @@
 # Original files (usr/, sys/, VERSION) that differ from the tag pl500: one path per line, modified or deleted files.
 # New files are not listed.  Checked by tests/test_changed_files.py.
+usr/src/lib/c2/c2.h
+usr/src/lib/c2/c20.c
 usr/src/lib/ccom/c0.h
 usr/src/lib/ccom/c00.c
 usr/src/lib/ccom/c01.c

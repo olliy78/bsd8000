@@ -290,6 +290,17 @@ register union tree *tree;
 	case ASMINUS:
 		if (tree->t.tr2->t.op==CON && tree->t.tr2->c.value==0)
 			return(tree->t.tr1);
+#ifdef z8001
+		/*
+		 * The same for a long: the code table writes nothing for
+		 * it, so a condition would test old flags.
+		 */
+		t = tree->t.tr2;
+		if (t->t.op==LCON && t->l.lvalue==0
+		 || t->t.op==ITOL && t->t.tr1->t.op==CON
+		 && t->t.tr1->c.value==0)
+			return(tree->t.tr1);
+#endif
 		goto def;
 
 	case LSHIFT:

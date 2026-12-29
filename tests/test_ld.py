@@ -237,11 +237,13 @@ def test_string_tables_above_8192_bytes(ld):
     an, a = big("a", 300)
     bn, b = big("b", 300)
     cn, c = big("c", 300)
-    use = [an[7], an[299], bn[0], bn[298], cn[5]]
-    m = obj(text=[0] * 5, symbols=[sym(n, X | U) for n in use], trel=[aout.reloc(aout.R_EXT, k) for k in range(5)])
-    files = {"m.o": m, "a.o": a, "1.a": archive([("b.o", b)]), "2.a": archive([("c.o", c)])}
+    library = archive([("b.o", b)])
+    near = [n for n in bn if 33 <= -library.index(n.encode()) % 4096 < 64][0]       # ends a block of the table of contents
+    use = [an[7], an[299], near, cn[5]]                 # near alone makes ld load b.o
+    m = obj(text=[0] * 4, symbols=[sym(n, X | U) for n in use], trel=[aout.reloc(aout.R_EXT, k) for k in range(4)])
+    files = {"m.o": m, "a.o": a, "1.a": library, "2.a": archive([("c.o", c)])}
     o = ok(ld("m.o", "a.o", "1.a", "2.a", files=files))
-    assert aout.words(o.text) == [10 + 14, 10 + 598, 10 + 600, 10 + 600 + 596, 10 + 1200 + 10]
+    assert aout.words(o.text) == [8 + 14, 8 + 598, 8 + 600 + 2 * bn.index(near), 8 + 1200 + 10]
     files["1.a"] = archive([("b.o", b)], ranlib=False)
     files["2.a"] = archive([("c.o", c)], ranlib=False)
     r = ld("m.o", "a.o", "1.a", "2.a", files=files)
@@ -251,7 +253,9 @@ def test_string_tables_above_8192_bytes(ld):
 def test_two_large_tables_of_contents(ld):
     """the names of the second table start in the block (4096 bytes) in which those of the first one end"""
     an, a = big("a", 260)
-    names = ["_s%04d_x" % k for k in range(1100)]
+    rng = random.Random(1)                              # mixed names: similar ones cluster in the hash table
+    names = ["_" + "".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(7)) for _ in range(1100)]
+    assert len(set(names)) == 1100
     s = obj(data=list(range(1100)), symbols=[sym(n, X | D, 2 * k) for k, n in enumerate(names)])
     files = {"m.o": ref(names[0]), "1.a": archive([("a.o", a)]), "2.a": archive([("s.o", s)])}
     assert (72 + 8 * 260 + 4 + 33 * 260) // 4096 == (72 + 8 * 1100) // 4096         # the premise

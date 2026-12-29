@@ -214,6 +214,24 @@ Results (*measured*, `sh doc/experiments/net_gate/build.sh`, then `NETZ=1 EM_NET
 10. 24 physical pages from the `coremap` at start, only if the network is on.
 11. A check of `knetisr` on the way out of traps, and `splnet`/`splimp` in the table of M2.5.
 
+## 9. Option: Ethernet on the Z80 bus
+
+Recorded 2026-12-30 on the owner's wish; not scheduled, after SLIP.  Nothing here touches the EM1024MMU board: the card is on the Z80 bus.
+
+* **Division of the work.**  The Z80 drives the card and exchanges whole Ethernet frames with the U8001 through shared memory.  In the network
+  segment a small driver (`if_*.c`) registers the interface; IP, TCP and sockets stay as they are.  PL500 has drivers for PDP-11 cards only.
+* **Size.**  `netinet/if_ether.c` (ARP) with `NETHER` 1 and `-O`: 2,622 bytes of text, 94 of data and BSS, 910 of common for the ARP table
+  (*measured* 2026-12-30, compiled only).  Text of the network then 57,204 bytes, without assembler parts, the driver and what `NETHER` adds to other files.
+* **Speed.**  `INIR` takes 21 clock cycles per byte: at about 2.5 MHz at most 120 KB/s between card and memory, before any other work (*calculated*).
+
+| Card | For | Against |
+|---|---|---|
+| KCNet (W5100 behind a PIO and an ATmega; `a5120emu/doc/design/50a_kcnet_protokoll.md`) | made for the K1520 bus; the emulator has a model, so the driver can be tested before the hardware is there | access through PIO and ATmega, probably slower; raw frames (W5100 mode MACRAW) to be checked in card and model |
+| NE1000, or a clone with RTL8019AS, on an ISA adapter | plain 8-bit card, whole frames, buffer on the card | adapter needed: 32 I/O addresses in a row, wait and reset signals, interrupt without a Z80 vector (PIO or CTC, or polling); no model in the emulator; many NE2000 do not work in 8-bit slots (*assumed*) |
+
+First steps, if taken up: check MACRAW in the KCNet model and firmware; find 4 or 32 free I/O addresses in the A5120.16; define the frame exchange with
+the Z80 side; then the driver, tested in the emulator (ARP, `ping`, a TCP transfer, frame loss under load).
+
 ## Not determined
 
 * Real stack depth, linked text size, size of the assembler parts.

@@ -34,7 +34,11 @@ struct tname sfuncr = { NAME, STRUCT, STATIC, 0, 0, 0 };
 
 struct	table	*cregtab;
 
+#ifdef z8001
+int	nreg	= 5;
+#else
 int	nreg	= 3;
+#endif
 int	isn	= 10000;
 
 main(argc, argv)
@@ -59,18 +63,30 @@ char	*argv[];
 	}
 	setbuf(stdout,buf2);	/* sbrk problems */
 	funcbase = curbase = coremax = sbrk(0);
+#ifdef z8001
+	printf("%s module\n$NONSEGMENTED\nconstant\n\tFP\t:= r14\n", modname);
+	printf("\tSP\t:= r15\n\tX\t:= external\n\tG\t:= global\n");
+	printf("\tI\t:= internal\n\tA\t:= array\n\tPR\t:= procedure\n");
+	printf("\tE\t:= entry\n\tB\t:= byte\n\tW\t:= word\n");
+	printf("\tBV\t:= bval\n\tWV\t:= wval\n\tLV\t:= lval\n");
+	printf("\tL\t:= label\nX\tcsv\tPR\nX\tcret\tPR;\n");
+#endif
 	getree();
 	/*
 	 * If any floating-point instructions
 	 * were used, generate a reference that
 	 * pulls in the floating-point part of printf.
 	 */
+#ifdef z8001
+
+#else
 	if (nfloat)
 		printf(".globl	fltused\n");
 	/*
 	 * tack on the string file.
 	 */
 	printf(".globl\n.data\n");
+#endif
 	if (*argv[2] != '-') {
 		if (freopen(argv[2], "r", stdin)==NULL) {
 			error("Missing temp file");
@@ -81,6 +97,18 @@ char	*argv[];
 	}
 	if (totspace >= (unsigned)56000)
 		werror("possibly too much data");
+#ifdef z8001
+	/*
+	 * A module with floating-point code refers to fltused, which pulls
+	 * in the floating-point part of printf.
+	 */
+	if (fltuse)
+		printf("X\tfltused\tPR\n");
+	printf("end %s\n", modname);
+	/* what a rewound statement wrote beyond this is wiped out */
+	while (ftell(stdout) < highloc)
+		putchar('\n');
+#endif
 	exit(nerror!=0);
 }
 
@@ -106,8 +134,10 @@ struct table *table;
 
 	if (tree==NULL)
 		return(NULL);
+#ifndef z8001
 	if (table==lsptab)
 		table = sptab;
+#endif
 	if ((op = tree->t.op)==0)
 		return(0);
 	dope = opdope[op];
@@ -125,6 +155,28 @@ struct table *table;
 		 * the converted int in a register by
 		 * movf double,fr0; movfi fr0,int .
 		 */
+#ifdef z8001
+		/*
+		 * The long operands of the operators that are library calls
+		 * or register pairs, and (unsigned) to long, keep their
+		 * conversion.
+		 */
+		if (ISLNG(tree->t.type) && (op==DIVIDE || op==TIMES || op==MOD
+		 || op==ASDIV || op==ASTIMES || op==ASMOD || op==LSHIFT
+		 || op==ASLSH || op==RSHIFT || op==ASRSH || op==ZRSH
+		 || op==ULSH || op==ASZRSH || op==ASULSH))
+			;
+		else if (p2->t.op==ITOL && uns(p2->t.tr1))
+			;
+		/*
+		 * A converted *x with x not in a register stays: the Z8000
+		 * has no memory indirect address, and only the operands of
+		 * the node itself are loaded into a register before (rcexpr).
+		 */
+		else if (memstar(p2) || memstar(p1))
+			;
+		else
+#endif
 		if (opdope[p2->t.op]&CNVRT && (nocvt&NOCVR)==0
 			 && (opdope[p2->t.tr1->t.op]&CNVRT)==0) {
 			tree->t.tr2 = p2->t.tr1;
@@ -163,6 +215,8 @@ struct table *table;
 	return(0);
 }
 
+/* rcexpr() and cexpr() of the Z8000 are in z8001/c10.c */
+#ifndef z8001
 /*
  * Given a tree, a code table, and a register,
  * produce code to evaluate the tree with the appropriate table.
@@ -902,6 +956,8 @@ loop:
 	goto loop;
 }
 
+#endif
+
 /*
  * This routine just calls sreorder (below)
  * on the subtrees and then on the tree itself.
@@ -966,15 +1022,29 @@ struct table *table;
 	if (p1->t.op==NAME) switch(p->t.op) {
 		case ASLSH:
 		case ASRSH:
+#ifdef z8001
+			if (ISLNG(p->t.type))
+				return(0);
+#endif
 		case ASSIGN:
 			if (p1->n.class != REG || p1->n.type==CHAR
 			  || isfloat(p->t.tr2))
 				return(0);
 			if (p->t.op==ASSIGN) switch (p->t.tr2->t.op) {
+#ifdef z8001
+			case LSHIFT:
+			case RSHIFT:
+			case ULSH:
+			case ZRSH:
+				if (ISLNG(p->t.tr2->t.type))
+					break;
+				goto caseGEN;
+#else
 			case RSHIFT:
 				if (p->t.type==UNSIGN)
 					return(0);
 				goto caseGEN;
+#endif
 			case TIMES:
 				if (!ispow2(p->t.tr2))
 					break;
@@ -982,11 +1052,18 @@ struct table *table;
 			case PLUS:
 			case MINUS:
 			case AND:
+#ifdef z8001
+			case OR:
+			case EXOR:
+			caseGEN:
+#else
 			case ANDN:
 			case OR:
 			case EXOR:
 			case LSHIFT:
 			caseGEN:
+#endif
+
 				p1 = p->t.tr2->t.tr2;
 				if (xdcalc(p1, 16) > 12
 				 || p1->t.op==NAME
@@ -1095,8 +1172,13 @@ union tree **ap;
 		*ap = paint(ncopy(p->t.tr1), p->t.type);
 		return(p);
 	}
+#ifdef z8001
+	if (p->t.op==PLUS)
+		if (p1=sdelay(&p->t.tr1))
+#else
 	if (p->t.op==STAR || p->t.op==PLUS)
 		if (p1=sdelay(&p->t.tr1))
+#endif
 			return(p1);
 	if (p->t.op==PLUS)
 		return(sdelay(&p->t.tr2));
@@ -1114,8 +1196,13 @@ register type;
 
 	if (tp->t.type==type)
 		return(tp);
+#ifdef z8001
+	if (tp->t.type==CHAR && type==INT)
+		return(optim(tnode(ITOC, INT, tp, TNULL)));
+#else
 	if (tp->t.type==CHAR && type==INT)
 		return(tp);
+#endif
 	if (tp->t.type==CHAR || tp->t.type==UNCHAR)
 		return(optim(tnode(LOAD, type, tp, TNULL)));
 	tp->t.type = type;
@@ -1176,6 +1263,8 @@ struct table *table;
 	return(rcexpr((union tree *)&lbuf, table, reg));
 }
 
+/* comarg() of the Z8000 is in z8001/c10.c */
+#ifndef z8001
 /*
  * Compile a function argument.
  * If the stack is currently empty, put it in (sp)
@@ -1237,6 +1326,8 @@ normal:
 	return(retval);
 }
 
+#endif
+
 union tree *
 strfunc(tp)
 register union tree *tp;
@@ -1247,6 +1338,8 @@ register union tree *tp;
 	return(tnode(STAR, STRUCT, tp, TNULL));
 }
 
+/* doinit() and movreg() of the Z8000 are in z8001/c10.c */
+#ifndef z8001
 /*
  * Compile an initializing expression
  */
@@ -1379,3 +1472,4 @@ asm(".globl  fltused ; fltused:");
 	return NULL;
 }
 
+#endif

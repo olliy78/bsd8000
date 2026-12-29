@@ -29,7 +29,11 @@ int opdope[] = {
 	000001,	/* long->ptr */
 	000001,	/* field assignment */
 	000001,	/* >> unsigned */
+#ifdef z8001
+	012253,	/* >>= unsigned */
+#else
 	000001,	/* >>= unsigned */
+#endif
 	000000,	/* keyword */
 	000400,	/* name (20) */
 	000400,	/* short constant */
@@ -118,7 +122,11 @@ int opdope[] = {
 	000000,	/* branch cond */
 	000400,	/* set nregs */
 	000000, /* load */
+#ifdef z8001
+	000001,	/* >> unsigned by a constant */
+#else
 	030001,	/* ptoi1 */
+#endif
 	000000,	/* (108) */
 	000000,	/* int->char */
 	000000,	/* force r0 (110) */
@@ -141,6 +149,16 @@ int opdope[] = {
 	01000,  /* unsigned long -> float(double) */
 	026061, /* unsigned long >> */
 	012253, /* unsigned long >>= (129) */
+#ifdef z8001
+	000000,	/* zero extension of a byte (130) */
+	016161,	/* bit set (131) */
+	020161,	/* bit clear */
+	012253,	/* bit set = */
+	012253,	/* bit clear = */
+	020161,	/* bit test (135) */
+	0,
+	012253,	/* >>= unsigned by a constant (137) */
+#endif
 };
 
 char	*opntab[] = {
@@ -287,6 +305,8 @@ char	add[]	= "add";
 char	sub[]	= "sub";
 char	inc[]	= "inc";
 char	dec[]	= "dec";
+/* the instruction tables of the Z8000 are in z8001/c13.c */
+#ifndef z8001
 char	mul[]	= "mul";
 char	div[]	= "div";
 char	asr[]	= "asr";
@@ -440,3 +460,4 @@ struct instab branchtab[] = {
 	200+GREATQP,	jbr,	nop,
 	200+GREATP,	jne,	jeq,
 	0,	0,	0 };
+#endif

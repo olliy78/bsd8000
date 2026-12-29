@@ -18,7 +18,9 @@ register union tree *tree;
 	register op, dope;
 	int d1, d2;
 	union tree *t;
+#ifndef z8001
 	union { double dv; int iv[4];} fp11;
+#endif
 
 	if (tree==NULL)
 		return(NULL);
@@ -26,11 +28,16 @@ register union tree *tree;
 		return(tree);
 	if (op==NAME && tree->n.class==AUTO) {
 		tree->n.class = OFFS;
+#ifdef z8001
+		tree->n.regno = 14;	/* the frame pointer */
+#else
 		tree->n.regno = 5;
+#endif
 		tree->n.offset = tree->n.nloc;
 	}
 	dope = opdope[op];
 	if ((dope&LEAF) != 0) {
+#ifndef z8001
 		if (op==FCON) {
 			fp11.dv = tree->f.fvalue;
 			if (fp11.iv[1]==0
@@ -40,6 +47,7 @@ register union tree *tree;
 				tree->f.value = fp11.iv[0];
 			}
 		}
+#endif
 		return(tree);
 	}
 	if ((dope&BINARY) == 0)
@@ -53,11 +61,13 @@ register union tree *tree;
 	 * generate new &=~ operator out of &=
 	 * by complementing the RHS.
 	 */
+#ifndef z8001
 	case ASAND:
 		tree->t.op = ASANDN;
 		tree->t.tr2 = tnode(COMPL, tree->t.tr2->t.type, tree->t.tr2, TNULL);
 		break;
 
+#endif
 	/*
 	 * On the PDP-11, int->ptr via multiplication
 	 * Longs are just truncated.
@@ -73,10 +83,12 @@ register union tree *tree;
 		if ((t = isconstant(tree->t.tr2)) && (!uns(t) || tree->t.type!=LONG)
 		 && (t->t.type!=INT || t->c.value!=0100000)) {
 			tree->t.op = PLUS;
+#ifndef z8001
 			if (t->t.type==DOUBLE)
 				/* PDP-11 FP representation */
 				t->c.value ^= 0100000;
 			else
+#endif
 				t->c.value = -t->c.value;
 		}
 		break;
@@ -120,18 +132,32 @@ register union tree *tree;
 			tree->t.tr1 = tree->t.tr2;
 			tree->t.tr2 = t;
 		}
+#ifdef z8001
+		return(tree);
+#else
 		tree->t.op = ANDN;
 		op = ANDN;
 		tree->t.tr2 = tnode(COMPL, tree->t.tr2->t.type, tree->t.tr2, TNULL);
+#endif
 	}
     again:
 	tree->t.tr1 = optim(tree->t.tr1);
 	tree->t.tr2 = optim(tree->t.tr2);
 	if (tree->t.type == LONG || tree->t.type==UNLONG) {
+#ifdef z8001
+		/* lconst() is signed: an unsigned long / % >> is computed at run time */
+		if (tree->t.type==UNLONG && (op==DIVIDE || op==MOD || op==RSHIFT))
+			t = TNULL;
+		else
+#endif
 		t = lconst(tree->t.op, tree->t.tr1, tree->t.tr2);
 		if (t)
 			return(t);
 	}
+#ifdef z8001
+	if ((dope&RELAT) != 0 && (t = constrel(tree)) != TNULL)
+		return(t);
+#endif
 	if ((dope&RELAT) != 0) {
 		if ((d1=degree(tree->t.tr1)) < (d2=degree(tree->t.tr2))
 		 || d1==d2 && tree->t.tr1->t.op==NAME && tree->t.tr2->t.op!=NAME) {
@@ -140,9 +166,15 @@ register union tree *tree;
 			tree->t.tr2 = t;
 			tree->t.op = maprel[op-EQUAL];
 		}
+#ifdef z8001
+		/* a byte left here compares with a constant of its range (extchar()) */
+		if (ISCHAR(tree->t.tr1->t.type) && tree->t.tr2->t.op==CON
+		 && (dcalc(tree->t.tr1, 0) <= 12 || tree->t.tr1->t.op==STAR))
+#else
 		if (tree->t.tr1->t.type==CHAR && tree->t.tr2->t.op==CON
 		 && (dcalc(tree->t.tr1, 0) <= 12 || tree->t.tr1->t.op==STAR)
 		 && tree->t.tr2->c.value <= 127 && tree->t.tr2->c.value >= 0)
+#endif
 			tree->t.tr2->t.type = CHAR;
 	}
 	d1 = MAX(degree(tree->t.tr1), islong(tree->t.type));
@@ -198,6 +230,20 @@ register union tree *tree;
 		break;
 
 	case PTOI:
+#ifdef z8001
+		/*
+		 * The Z8000 has no PDP-11 "div" (32 bit dividend, 16 bit
+		 * divisor, 16 bit quotient): do the whole division in long
+		 * (cr42 of z8001/table.s already has the long "divl" form)
+		 * and truncate.  Division by 1 is handled below, as PL500 does.
+		 */
+		if (tree->t.tr2->t.op!=CON || tree->t.tr2->c.value!=1) {
+			tree->t.op = DIVIDE;
+			tree->t.type = LONG;
+			tree->t.tr2 = optim(tnode(ITOL, LONG, tree->t.tr2, TNULL));
+			return(optim(tnode(LTOI, INT, tree, TNULL)));
+		}
+#endif
 	case DIVIDE:
 	case ASDIV:
 	case ASTIMES:
@@ -208,7 +254,11 @@ register union tree *tree;
 		}
 	case MOD:
 	case ASMOD:
+#ifdef z8001
+		if (uns(tree->t.tr1) && op!=PTOI && ispow2(tree))
+#else
 		if ((uns(tree->t.tr1) || tree->t.op==PTOI) && ispow2(tree))
+#endif
 			return(pow2(tree));
 		if ((op==MOD||op==ASMOD) && tree->t.type==DOUBLE) {
 			error("Floating %% not defined");
@@ -216,6 +266,10 @@ register union tree *tree;
 		}
 	case ULSH:
 	case ASULSH:
+#ifdef z8001
+	case ZRSH:
+	case ASZRSH:
+#endif
 		d1 += 2 + regpanic;
 		d2 += 2 + regpanic;
 		panicposs++;
@@ -254,9 +308,23 @@ register union tree *tree;
 		}
 		if (op==LSHIFT||op==ASLSH)
 			goto constant;
+#ifdef z8001
+		/*
+		 * A constant count shifts right directly (sra, srl).  int
+		 * shifts take counts up to 16, long ones up to 32.
+		 */
+		if (tree->t.tr2->t.op==CON && tree->t.tr2->c.value>0) {
+			if (tree->t.tr2->c.value > (ISLNG(tree->t.type)? 32: 16))
+				tree->t.tr2->c.value = ISLNG(tree->t.type)? 32: 16;
+			if (uns(tree->t.tr1) || uns(tree->t.tr2))
+				tree->t.op = op==RSHIFT? ZRSH: ASZRSH;
+			goto constant;
+		}
+#else
 		if (tree->t.tr2->t.op==CON && tree->t.tr2->c.value==1
 		 && !uns(tree->t.tr1) && !uns(tree->t.tr2))
 			goto constant;
+#endif
 		op += (LSHIFT-RSHIFT);
 		tree->t.op = op;
 		tree->t.tr2 = tnode(NEG, tree->t.tr2->t.type, tree->t.tr2, TNULL);
@@ -378,15 +446,26 @@ register union tree *tree;
 		/*
 		 * Sign-extend PDP-11 characters
 		 */
+#ifdef z8001
+		if (subtre->t.op==CON) {
+			subtre->c.value &= 0377;
+			if (subtre->c.value > 127)
+				subtre->c.value -= 256;
+			subtre->t.type = tree->t.type;
+			return(subtre);
+#else
 		if (subtre->t.op==CON) {
 			char c;
 			c = subtre->c.value;
 			subtre->c.value = c;
 			subtre->t.type = tree->t.type;
 			return(subtre);
+#endif
+#ifndef z8001
 		} else if (subtre->t.op==NAME && tree->t.type==INT) {
 			subtre->t.type = CHAR;
 			return(subtre);
+#endif
 		}
 		break;
 
@@ -481,6 +560,10 @@ register union tree *tree;
 			return(subtre);
 		}
 		p = subtre->t.tr1;
+#ifdef z8001
+		if (opdope[subtre->t.op]&LEAF)
+			return(tree);
+#else
 		if ((subtre->t.op==INCAFT||subtre->t.op==DECBEF)
 		 && tree->t.type!=LONG && tree->t.type!=UNLONG
 		 && p->t.op==NAME && p->n.class==REG && p->t.type==subtre->t.type) {
@@ -488,6 +571,7 @@ register union tree *tree;
 			p->t.op = subtre->t.op==INCAFT? AUTOI: AUTOD;
 			return(p);
 		}
+#endif
 		if (subtre->t.op==PLUS && p->t.op==NAME && p->n.class==REG) {
 			if (subtre->t.tr2->t.op==CON) {
 				p->n.offset += subtre->t.tr2->c.value;
@@ -610,6 +694,11 @@ register union tree *t;
 {
 	register union tree *t1, *t2;
 
+#ifdef z8001
+	/* there is no &~= operator: the field is complemented here and below */
+	if (t->t.op==ASAND)
+		t->t.tr2 = tnode(COMPL, t->t.tr2->t.type, t->t.tr2, TNULL);
+#endif
 	switch (t->t.op) {
 
 	case ASSIGN:
@@ -622,8 +711,14 @@ register union tree *t;
 		t2->t.tr2 = t->t.tr2;
 		t = t2;
 
+#ifdef z8001
+	case ASAND:
+	case ASPLUS:
+#else
 	case ASANDN:
 	case ASPLUS:
+#endif
+
 	case ASMINUS:
 	case ASOR:
 	case ASXOR:
@@ -639,6 +734,10 @@ register union tree *t;
 		t1 = t1->t.tr2;
 		t1 = tnode(COMMA, INT, tconst(t1->t.tr1->c.value, INT),
 			tconst(t1->t.tr2->c.value, INT));
+#ifdef z8001
+		if (t->t.op==ASAND)
+			t->t.tr2 = tnode(COMPL, t->t.tr2->t.type, t->t.tr2, TNULL);
+#endif
 		return(optim(tnode(FSELT, UNSIGN, t, t1)));
 
 	}
@@ -1183,6 +1282,14 @@ union tree *
 hardlongs(t)
 register union tree *t;
 {
+#ifdef z8001
+	/*
+	 * Only unsigned division is a library routine, the Z8000 has the
+	 * rest; unless the registers do not suffice for the instruction.
+	 */
+	if (!regpanic && (t->t.type!=UNLONG || t->t.op==TIMES || t->t.op==ASTIMES))
+		return(t);
+#endif
 	switch(t->t.op) {
 
 	case TIMES:

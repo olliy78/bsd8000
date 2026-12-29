@@ -8,7 +8,11 @@
 #define	LTYPE	long	/* change to int for no long consts */
 #define	NULL	0
 #define	TNULL	(union tree *)NULL
+#ifdef z8001
+#define	UNS(x)	((unsigned)(x))
+#else
 #define	UNS(x)	((unsigned short)(x))
+#endif
 
 /*
  *  Tree node for unary and binary
@@ -333,6 +337,46 @@ int	xlab1, xlab2, xop, xzero;
 #define	GLOBAL	221
 #define	C3BRANCH	222
 #define	ASSEM	223
+
+#ifdef z8001
+/*
+ * Operators of the Z8000 code generator only.  107 is PTOI1, which it does
+ * not produce.
+ */
+#define	ZRSH	107	/* unsigned >> by a positive constant */
+#define	ASZRSH	137
+#define	UTOC	130	/* zero extension of a byte */
+#define	BITSET	131	/* single bits: |, &~, |=, &~=, & as a test */
+#define	BITCLR	132
+#define	ASBITSET 133
+#define	ASBITCLR 134
+#define	BITTEST	135
+
+#define	ISCHAR(t) ((t)==CHAR||(t)==UNCHAR)
+#define	ISLNG(t) ((t)==LONG||(t)==UNLONG)
+#define	NFPOOL	50	/* floating constants that are written once */
+
+union	tree *libop();
+union	tree *libcall();
+union	tree *regnode();
+union	tree *bitop();
+union	tree *extchar();
+union	tree *truth();
+union	tree *extend();
+union	tree *value();
+union	tree *regstore();
+union	tree *extargs();
+
+int	fltuse;		/* the module has floating-point code */
+long	highloc;	/* the end of the output that was rewound */
+extern	int	rlused, zf1, zf2, zf4, zf8, zf9, wregf, bregf, lregf;
+extern	int	yf0, yf1, yf2, yf3, yf4;
+extern	struct	ftconst	fptab[];
+union	tree	*treecopy();
+union	tree	*constrel();
+extern	int	nfpool;
+char	modname[];	/* module name in the header of the assembler file */
+#endif
 
 /*
  *	types

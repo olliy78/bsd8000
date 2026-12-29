@@ -33,6 +33,8 @@ register union tree *t;
 	return(t->t.degree);
 }
 
+/* pname(), pbase() of the Z8000 are in z8001/c11.c */
+#ifndef z8001
 pname(p, flag)
 register union tree *p;
 {
@@ -124,6 +126,8 @@ register union tree *p;
 		printf("%s", p->x.name);
 }
 
+#endif
+
 xdcalc(p, nrleft)
 register union tree *p;
 {
@@ -141,6 +145,8 @@ register union tree *p;
 	return(d);
 }
 
+/* dcalc() of the Z8000 is in z8001/c11.c */
+#ifndef z8001
 dcalc(p, nrleft)
 register union tree *p;
 {
@@ -182,11 +188,24 @@ register union tree *p;
 	return(p->t.degree <= nrleft? 20: 24);
 }
 
+#endif
+
 notcompat(p, ast, deg, op)
 register union tree *p;
 {
 	unsigned register at, st;
 
+#ifdef z8001
+	at = p->t.type;
+	/*
+	 * Bytes are extended by explicit operators: the tables know one
+	 * byte type, and one long type.
+	 */
+	if (at==UNCHAR)
+		at = CHAR;
+	if (at==UNLONG)
+		at = LONG;
+#else
 	at = p->t.type;
 	/*
 	 * an e or n UNCHAR is to be considered an UNSIGNED,
@@ -194,6 +213,7 @@ register union tree *p;
 	 */
 	if (at==UNCHAR && deg<0100 && deg>=20)
 		at = UNSIGN;
+#endif
 	st = ast;
 	if (st==0)		/* word, byte */
 		return(at!=CHAR && at!=INT && at!=UNSIGN && at<PTR);
@@ -208,11 +228,15 @@ register union tree *p;
 		at = at&TYPE | 020;
 	if (st==FLOAT && at==DOUBLE)
 		at = FLOAT;
+#ifndef z8001
 	if (p->t.op==NAME && p->n.class==REG && op==ASSIGN && st==CHAR)
 		return(0);
+#endif
 	return(st != at);
 }
 
+/* prins() of the Z8000 is in z8001/c11.c */
+#ifndef z8001
 prins(op, c, itable, lbl)
 struct instab *itable;
 {
@@ -240,6 +264,8 @@ struct instab *itable;
 	error("No match' for op %d", op);
  	return(skip);
 }
+
+#endif
 
 collcon(p)
 register union tree *p;
@@ -269,11 +295,16 @@ register union tree *t;
 		t = t->t.tr1;
 	if (t->t.type==FLOAT || t->t.type==DOUBLE) {
 		nfloat = 1;
+#ifdef z8001
+		fltuse = 1;
+#endif
 		return('f');
 	}
 	return(0);
 }
 
+/* regkind(), oddreg() of the Z8000 are in z8001/c11.c */
+#ifndef z8001
 oddreg(t, reg)
 register union tree *t;
 register reg;
@@ -309,6 +340,8 @@ register reg;
 	return(reg);
 }
 
+#endif
+
 arlength(t)
 {
 	if (t>=PTR)
@@ -343,6 +376,34 @@ arlength(t)
  * This is useful in overlays to reduce the size of data space load.
  * wfj 5/80 
  */
+#ifdef z8001
+/* the table goes to a data section named after modname */
+char	dirsw[] = {"\
+cp	r2,#%%%x\n\
+jp	ugt,L%d\n\
+add	r2,r2\n\
+ld	r1,L%d(r2)\n\
+jp	@r1\n\
+$DATA\n\
+$SECTION %s_d\n\
+I\n\
+L%d:\n\
+" };
+
+char	hashsw[] = {"\
+ld	r3,r2\n\
+xor	r2,r2\n\
+div	rr2,#%%%x\n\
+ex	r2,r3\n\
+add	r3,r3\n\
+ld	r1,L%d(r3)\n\
+jp	@r1\n\
+$DATA\n\
+$SECTION %s_d\n\
+I\n\
+L%d:\n\
+"};
+#else
 char	dirsw[] = {"\
 cmp	r0,$%o\n\
 jhi	L%d\n\
@@ -361,6 +422,7 @@ jmp	*L%d(r1)\n\
 \t.data\n\
 L%d:\
 "};
+#endif
 
 /*
  * If the unsigned casts below won't compile,
@@ -377,10 +439,18 @@ struct swtab *afp, *alp;
 	fp = afp;
 	lp = alp;
 	if (fp==lp) {
+#ifdef z8001
+		printf("jp	L%d\n", deflab);
+		return;
+	}
+	isn++;
+#else
 		printf("jbr	L%d\n", deflab);
 		return;
 	}
 	isn++;
+#endif
+
 	if (sort(fp, lp))
 		return;
 	ncase = lp-fp;
@@ -388,30 +458,57 @@ struct swtab *afp, *alp;
 	range = lp->swval - fp->swval;
 	/* direct switch */
 	if (range>0 && range <= 3*ncase) {
+#ifdef z8001
+		if (fp->swval)
+			printf("sub	r2,#%%%x\n", fp->swval);
+		printf(dirsw, range, deflab, isn, modname, isn);
+#else
 		if (fp->swval)
 			printf("sub	$%o,r0\n", UNS(fp->swval));
 		printf(dirsw, UNS(range), deflab, isn, isn);
+#endif
 		isn++;
 		for (i=fp->swval; ; i++) {
 			if (i==fp->swval) {
+#ifdef z8001
+				printf("WV L%d\n", fp->swlab);
+#else
 				printf("L%d\n", fp->swlab);
+#endif
 				if (fp==lp)
 					break;
 				fp++;
 			} else
+#ifdef z8001
+				printf("WV L%d\n", deflab);
+#else
 				printf("L%d\n", deflab);
+#endif
 		}
+#ifdef z8001
+		fptail();
+		return;
+#else
 		printf(".text\n");
 		return;
+#endif
 	}
 	/* simple switch */
 	if (ncase<10) {
 		for (fp = afp; fp<=lp; fp++)
 			breq(fp->swval, fp->swlab);
+#ifdef z8001
+		printf("jp	L%d\n", deflab);
+		return;
+	}
+	/* hash switch */
+#else
 		printf("jbr	L%d\n", deflab);
 		return;
 	}
 	/* hash switch */
+#endif
+
 	best = 077777;
 	poctab = (int *)getblk(((ncase+2)/2) * sizeof(*poctab));
 	for (i=ncase/4; i<=ncase/2; i++) {
@@ -430,13 +527,25 @@ struct swtab *afp, *alp;
 		}
 	}
 	i = isn++;
+#ifdef z8001
+	printf(hashsw, tabs, i, modname, i);
+	isn++;
+	for (i=0; i<tabs; i++)
+		printf("WV L%d\n", isn+i);
+	fptail();
+#else
 	printf(hashsw, UNS(tabs), i, i);
 	isn++;
 	for (i=0; i<tabs; i++)
 		printf("L%d\n", isn+i);
 	printf(".text\n");
+#endif
 	for (i=0; i<tabs; i++) {
+#ifdef z8001
+		printf("L%d:\n", isn++);
+#else
 		printf("L%d:", isn++);
+#endif
 		for (swp=fp; swp<=lp; swp++) {
 			/* lrem(0, swp->swval, tabs) */
 			if ((unsigned)swp->swval%tabs == i) {
@@ -444,17 +553,32 @@ struct swtab *afp, *alp;
 				breq((int)((unsigned)swp->swval/tabs), swp->swlab);
 			}
 		}
+#ifdef z8001
+		printf("jp	L%d\n", deflab);
+	}
+}
+#else
 		printf("jbr	L%d\n", deflab);
 	}
 }
+#endif
+
 
 breq(v, l)
 {
+#ifdef z8001
+	if (v==0)
+		printf("test	r2\n");
+	else
+		printf("cp	r2,#%%%x\n", v);
+	printf("jp	eq	L%d\n", l);
+#else
 	if (v==0)
 		printf("tst	r0\n");
 	else
 		printf("cmp	r0,$%o\n", UNS(v));
 	printf("jeq	L%d\n", l);
+#endif
 }
 
 sort(afp, alp)
@@ -520,6 +644,17 @@ register union tree *tree;
 			tree->t.op = ASLSH;
 			break;
 
+#ifdef z8001
+		case DIVIDE:
+			tree->t.op = ZRSH;
+			tree->t.tr2->c.value = i;
+			break;
+
+		case ASDIV:
+			tree->t.op = ASZRSH;
+			tree->t.tr2->c.value = i;
+			break;
+#else
 		case PTOI:
 			if (i==1 && tree->t.tr1->t.op==MINUS && !isconstant(tree->t.tr1->t.tr2)) {
 				tree->t.op = PTOI1;
@@ -542,6 +677,7 @@ register union tree *tree;
 			tree->t.op = ASULSH;
 			tree->t.tr2->c.value = -i;
 			break;
+#endif
 
 		case MOD:
 			tree->t.op = AND;
@@ -568,9 +704,25 @@ register lbl, reg;
 	int l1, op;
 	register union tree *tree;
 
+#ifdef z8001
+	zf4 = 0;
+#endif
 again:
 	if ((tree=atree)==NULL)
 		return;
+#ifdef z8001
+	/* constant conditions */
+	if (tree->t.op==CON && tree->c.value==0 || tree->t.op==LCON && tree->l.lvalue==0) {
+		if (!cond)
+			branch(lbl, 0, 0);
+		return;
+	}
+	if (tree->t.op==CON || tree->t.op==LCON) {
+		if (cond)
+			branch(lbl, 0, 0);
+		return;
+	}
+#endif
 	switch(tree->t.op) {
 
 	case LOGAND:
@@ -605,8 +757,13 @@ again:
 		goto again;
 
 	case ITOL:
+#ifdef z8001
+		atree = tree->t.tr1;
+		goto again;
+#else
 		tree = tree->t.tr1;
 		break;
+#endif
 
 	case QUEST:
 		l1 = isn;
@@ -630,11 +787,29 @@ again:
 		 && uns(tree->t.tr1))
 			tree->t.op = op = op+LESSEQP-LESSEQ;
 	}
+#ifdef z8001
+	/* cpl compares longs; a single bit is tested with the bit instruction */
+	if (tree->t.op==AND && !ISLNG(tree->t.type) && tree->t.tr2->t.op==CON
+	 && (l1 = bitnum(tree->t.tr2->c.value)) >= 0
+	 && !(ISCHAR(tree->t.type) && l1>7)) {
+		tree->t.op = BITTEST;
+		tree->t.tr2->c.value = l1;
+	}
+	/* the flags of a floating point operation are not those of its value */
+	if (opdope[tree->t.op]&LEAF
+	 || isfloat(tree) && (opdope[tree->t.op]&RELAT)==0) {
+		l1 = tree->t.type;
+		if (l1==FLOAT || l1==DOUBLE)
+			l1 = INT;
+		tree = tnode(NEQUAL, tree->t.type, tree, tconst(0, l1));
+	}
+#else
 	if (tree->t.type==LONG || tree->t.type==UNLONG
 	  || opdope[op]&RELAT&&(tree->t.tr1->t.type==LONG || tree->t.tr1->t.type==UNLONG)) {
 		longrel(tree, lbl, cond, reg);
 		return;
 	}
+#endif
 	rcexpr(tree, cctab, reg);
 	op = tree->t.op;
 	if ((opdope[op]&RELAT)==0)
@@ -644,13 +819,22 @@ again:
 		if ((l1==CON || l1==SFCON) && tree->t.tr2->c.value==0)
 			op += 200;		/* special for ptr tests */
 		else
+#ifdef z8001
+			;
+	}
+	branch(lbl, op, !cond);
+}
+#else
 			op = maprel[op-EQUAL];
 	}
 	if (isfloat(tree))
 		printf("cfcc\n");
 	branch(lbl, op, !cond);
 }
+#endif
 
+/* branch() of the Z8000 is in z8001/c11.c; longs are compared by cpl, so no longrel() */
+#ifndef z8001
 branch(lbl, aop, c)
 {
 	register int	op,
@@ -768,13 +952,29 @@ xlongrel(f)
 	return(0);
 }
 
+#endif
+
 label(l)
 {
+#ifdef z8001
+	printf("L%d:\n", l);
+}
+#else
 	printf("L%d:", l);
 }
+#endif
+
 
 popstk(a)
 {
+#ifdef z8001
+	if (a) {
+		if (a<=16)
+			printf("inc	SP,#%%%x\n", a);
+		else
+			printf("add	SP,#%%%x\n", a);
+	}
+#else
 	switch(a) {
 
 	case 0:
@@ -789,6 +989,7 @@ popstk(a)
 		return;
 	}
 	printf("add	$%o,sp\n", UNS(a));
+#endif
 }
 
 werror(s)
@@ -819,7 +1020,11 @@ psoct(an)
 		n = -n;
 		sign = "-";
 	}
+#ifdef z8001
+	printf("%s%%%x", sign, n);
+#else
 	printf("%s%o", sign, n);
+#endif
 }
 
 /*
@@ -836,9 +1041,22 @@ getree()
 	long outloc;
 	int lbl, cond, lbl2, lbl3, gotrsh;
 	double atof();
+#ifdef z8001
+	static char func[80];	/* name of the function, for "end" */
+	static char sym[80];	/* a global name whose label is still to come */
+	int endf, globf, nfsave;
+	union tree *saved;
+#endif
 
+#ifdef z8001
+	gotrsh = 0;
+	endf = 0;
+	globf = 0;
+	curbase = funcbase;
+#else
 	gotrsh = 0;
 	curbase = funcbase;
+#endif
 	sp = expstack;
 	for (;;) {
 		if (sp >= &expstack[STKS])
@@ -852,13 +1070,32 @@ getree()
 		switch(op &= 0377) {
 
 	case SINIT:
+#ifdef z8001
+		printf("WV %%%x\n", geti());
+		break;
+
+	case EOFC:
+#else
 		printf("%o\n", UNS(geti()));
 		break;
 
 	case EOFC:
+#endif
+
 		return;
 
 	case BDATA:
+#ifdef z8001
+		if (geti() == 1) {
+			for (;;)  {
+				printf("BV %%%x", geti());
+				if (geti() != 1)
+					break;
+				printf(";");
+			}
+			printf("\n");
+		}
+#else
 		if (geti() == 1) {
 			printf(".byte ");
 			for (;;)  {
@@ -869,8 +1106,124 @@ getree()
 			}
 			printf("\n");
 		}
+#endif
 		break;
 
+#ifdef z8001
+	case PROG:
+		if (yf0==0) {
+			globf = 0;
+			yf0 = 1;
+			break;
+		}
+		fptail();
+		break;
+
+	case DATA:
+		fphead();
+		break;
+
+	case BSS:
+		secbss();
+		break;
+
+	case SYMDEF:
+		fptail();
+		outname(sym);
+		yf1 = 1;
+		if (sym[0])
+			globf = 1;
+		sfuncr.nloc = 0;
+		break;
+
+	case RETRN:
+		printf("jp	cret\n");
+		break;
+
+	case CSPACE:
+		outname(s);
+		printf("X	");
+		prname(s);
+		printf("	");
+		switch (t = geti()) {
+
+		case 1:
+			printf("B\n");
+			break;
+
+		case 2:
+			printf("W\n");
+			break;
+
+		case 4:
+			printf("long\n");
+			break;
+
+		default:
+			printf("A[%%%x B]\n", t);
+		}
+		break;
+
+	case SSPACE:
+		t = geti();
+		printf("$REL	$+%%%x\n", t);
+		totspace += (unsigned)t;
+		break;
+
+	case EVEN:
+		printf("$EVEN\n");
+		break;
+
+	case SAVE:
+		printf("call	csv\n");
+		break;
+
+	case SETSTK:
+		/* c0 gives the size of the variables without the save area of csv */
+		t = geti();
+		if (t!=0 && t<17)
+			printf("dec	SP,#%%%x\n", t);
+		else if (t != 0)
+			printf("sub	SP,#%%%x\n", t);
+		endf = 1;
+		yf0 = 0;
+		break;
+
+	case PROFIL:
+		t = geti();
+		outname(s);	/* name of the function: not needed */
+		printf("ld	r2,#L%d\n,call	mcount\n", t);
+		secbss();
+		printf("L%d:\n$REL	$+2\n", t);
+		fptail();
+		break;
+
+	case ASSEM:
+		outname(s);
+		printf("%s\n", s);
+		break;
+
+	case SNAME:
+		outname(s);
+		printf("~");
+		prname(s+1);
+		printf(":=L%d\n", geti());
+		break;
+
+	case ANAME:
+		outname(s);
+		printf("~");
+		prname(s+1);
+		printf(":=%%%x\n", geti());
+		break;
+
+	case RNAME:
+		outname(s);
+		printf("~");
+		prname(s+1);
+		printf(":=r%d\n", geti());
+		break;
+#else
 	case PROG:
 		printf(".text\n");
 		break;
@@ -945,6 +1298,7 @@ getree()
 		outname(s);
 		printf("~%s=r%d\n", s+1, geti());
 		break;
+#endif
 
 	case SWIT:
 		t = geti();
@@ -973,18 +1327,63 @@ getree()
 			exit(1);
 		}
 		--sp;
+#ifdef z8001
+		nfloat = 0;
+		zf9 = 0;
+		*sp = op==CBRANCH? truth(*sp): extchar(*sp, op!=EXPR);
+		/*
+		 * The code generation changes the tree (a CALL loses its
+		 * arguments): the second attempt needs the tree as it was.
+		 */
+		saved = treecopy(*sp);
+		nfsave = nfpool;
+#endif
 		regpanic = 0;
 		if (setjmp(jmpbuf)) {
 			regpanic = 10;
+#ifdef z8001
+			if (ftell(stdout) > highloc)
+				highloc = ftell(stdout);
+#endif
 			fseek(stdout, outloc, 0);
+#ifdef z8001
+			/* what was written for this statement is gone */
+			nfpool = nfsave;
+			*sp = saved;
+			simplify(*sp);
+			zf1 = zf2 = zf4 = zf8 = zf9 = 0;
+			rlused = wregf = bregf = lregf = yf4 = 0;
+			nfloat = 0;
+#endif
 		}
 		nstack = 0;
 		panicposs = 0;
 		*sp = tp = optim(*sp);
+#ifdef z8001
+		/* any statement can run out of registers */
+		if (regpanic==0)
+#else
 		if (regpanic==0 && panicposs)
+#endif
 			outloc = ftell(stdout);
 		if (op==CBRANCH)
 			cbranch(tp, lbl, cond, 0);
+#ifdef z8001
+		else if (op==EXPR)
+			rcexpr(tp, efftab, 0);
+		else {
+			if (ISLNG(tp->t.type)) {
+				rcexpr(tnode(RFORCE, tp->t.type, tp, TNULL), efftab, 0);
+				printf("testl	rr2\n");
+			} else {
+				rcexpr(tp, cctab, 0);
+				if (isfloat(tp))
+					printf("fcpzx	f0\n");
+			}
+			printf("jp	gt	L%d\n", lbl3);
+			printf("jp	lt	L%d\njp	L%d\n", lbl, lbl2);
+		}
+#else
 		else if (op==EXPR) {
 			int onreg = nreg;
 			if (gotrsh)
@@ -1004,6 +1403,7 @@ getree()
 			printf("jgt	L%d\n", lbl3);
 			printf("jlt	L%d\njbr	L%d\n", lbl, lbl2);
 		}
+#endif
 		curbase = funcbase;
 		break;
 
@@ -1085,6 +1485,48 @@ getree()
 		label(geti());
 		break;
 
+#ifdef z8001
+	case NLABEL:
+		outname(s);
+		if (globf) {
+			prname(sym);
+			printf("	L\n");
+			globf = 0;
+		}
+		prname(s);
+		printf(":\n");
+		break;
+
+	case RLABEL:
+		outname(func);
+		if (sym[0]) {
+			if (yf1) {
+				printf("G");
+				yf1 = 0;
+			}
+			printf("	");
+			prname(sym);
+			printf("	PR\n");
+		} else {
+			printf("I	");
+			prname(func);
+			printf("	PR\n");
+		}
+		printf("~~");
+		prname(func+1);
+		printf(":\nE\n");
+		break;
+
+	case BRANCH:
+		branch(geti(), 0, 0);
+		if (endf) {
+			endf = 0;
+			printf("end ");
+			prname(func);
+			printf("\nI\n");
+		}
+		break;
+#else
 	case NLABEL:
 		outname(s);
 		printf("%s:\n", s);
@@ -1102,6 +1544,7 @@ getree()
 	case SETREG:
 		nreg = geti()-1;
 		break;
+#endif
 
 	default:
 		if (opdope[op]&BINARY) {
@@ -1143,6 +1586,8 @@ register char *s;
 	*s++ = '\0';
 }
 
+/* strasg() of the Z8000 is in z8001/c11.c */
+#ifndef z8001
 strasg(atp)
 union tree *atp;
 {
@@ -1207,6 +1652,8 @@ union tree *atp;
 	}
 	rcexpr(tp, efftab, 0);
 }
+
+#endif
 
 /*
  * Reduce the degree-of-reference by one.

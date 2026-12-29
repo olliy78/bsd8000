@@ -5,3 +5,8 @@ usr/src/lib/ccom/c00.c
 usr/src/lib/ccom/c01.c
 usr/src/lib/ccom/c02.c
 usr/src/lib/ccom/c03.c
+usr/src/lib/ccom/c1.h
+usr/src/lib/ccom/c10.c
+usr/src/lib/ccom/c11.c
+usr/src/lib/ccom/c12.c
+usr/src/lib/ccom/c13.c

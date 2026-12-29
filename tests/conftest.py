@@ -26,3 +26,9 @@ def seed():
 def stage1(seed):
     """the seed Toolset with c0 of 2.11BSD"""
     return seed.replace(c0=tc.build_c0(seed))
+
+
+@pytest.fixture(scope="session")
+def c1tools(seed):
+    """the seed Toolset with c0 and c1 of 2.11BSD (stage 1)"""
+    return tc.Toolset.stage1()

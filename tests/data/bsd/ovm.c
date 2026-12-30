@@ -41,7 +41,8 @@ main()
 		_exit(errno);
 	}
 	wait(&st);
-	p("forged number: status", (long)st);
+	/* sigtramp ends the program when sigreturn fails (PL500: iot) */
+	p("forged number: killed", (long)((st & 0177) != 0));
 	exit(0);
 }
 

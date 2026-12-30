@@ -40,15 +40,15 @@ PREDEFINED = ("__BSD2_11__=1", "BSD2_11=1", "__z8001__=1")
 
 def host_kernel(name, include, traditional):
     """the preprocessed text of the kernel file `name` by the host's cpp, with the options of kprobe.preprocess"""
-    cmd = ["cc", "-E", "-undef", "-nostdinc", "-w", "-I.", "-I../h", "-I" + include]
+    cmd = ["cc", "-E", "-undef", "-nostdinc", "-w"] + ["-I" + d for d in kprobe.INCLUDES] + ["-I" + include]
     cmd += ["-traditional-cpp"] if traditional else ["-std=c99"]
     cmd += ["-D" + d for d in kprobe.DEFINES + PREDEFINED]
-    r = subprocess.run(cmd + [os.path.join("..", name)], cwd=kprobe.CONFIG, capture_output=True, check=True)
+    r = subprocess.run(cmd + [os.path.join("..", name)], cwd=kprobe.place(name)[1], capture_output=True, check=True)
     return r.stdout
 
 
 def our_kernel(cpp_tools, name, path, traditional):
     options = ["-t"] if traditional else []
-    tc.preprocess_tree(os.path.join("..", name), path, cpp_tools, kprobe.CONFIG, kprobe.SYS, [".", "../h"], kprobe.DEFINES,
-                       options)
+    top, config = kprobe.place(name)
+    tc.preprocess_tree(os.path.join("..", name), path, cpp_tools, config, top, kprobe.INCLUDES, kprobe.DEFINES, options)
     return tc._read(path)

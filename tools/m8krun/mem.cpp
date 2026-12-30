@@ -7,10 +7,20 @@
 void image_map(Image& im, bool em256) {
     unsigned db = im.db >> 4, pd = im.dsize >> 4, ps = im.ssize >> 4;
     for (unsigned i = 0; i < 16; i++) {
-        Page d;
+        Page d, x;          // x: the text page i of the base and the mapped overlay
+        unsigned rp = im.rootpages;
+        if (i < rp) {
+            if (!im.text.empty()) x.p = &im.text[i << 12];
+        } else if (im.curov && i < rp + im.ovpages[im.curov]) {
+            unsigned before = 0;
+            for (unsigned k = 1; k < im.curov; k++) before += im.ovpages[k];
+            x.p = &im.text[(rp + before + i - rp) << 12];
+        }
         if (em256) {
             d.p = &im.data[i << 12];
             d.w = true;
+        } else if (i < db && !im.sep && im.overlays) {      // E830: text below the data
+            d = x;
         } else if (i < db) {
             d.p = &im.data[i << 12];
         } else if (i < db + pd || i >= 16 - ps) {
@@ -23,16 +33,7 @@ void image_map(Image& im, bool em256) {
             d.warn = false;
             im.I[i] = d;
         } else {
-            Page t;
-            unsigned rp = im.rootpages;
-            if (i < rp) {
-                t.p = &im.text[i << 12];
-            } else if (im.curov && i < rp + im.ovpages[im.curov]) {
-                unsigned before = 0;
-                for (unsigned k = 1; k < im.curov; k++) before += im.ovpages[k];
-                t.p = &im.text[(rp + before + i - rp) << 12];
-            }
-            im.I[i] = t;
+            im.I[i] = x;
         }
     }
 }

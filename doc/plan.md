@@ -104,11 +104,11 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 | Package | Content | Unit tests | System tests | State |
 |---|---|---|---|---|
-| M2.1 | Function by function list of `sys/pdp`: keep, rewrite, drop. | every function of `sys/pdp` appears in the list (script) | - | open |
-| M2.2 | Memory map: fixed addresses of the U880 side, kernel data, u page, windows, base text, overlay area, physical layout for 1 and 4 MB. | memory map in a machine-readable file, checked for overlaps | map agrees with the emulator board | open |
-| M2.3 | u area: contents, kernel stack size (2 KB on the PDP-11), stack overflow check. | size of `struct user` from the compiler | - | open |
-| M2.4 | Interfaces: trap frame, system call, signal frame, `ptrace`, core file, `vfork`. | structure offsets in C and assembler agree | - | open |
-| M2.5 | Interrupt levels: mapping of `spl0` to `spl7` onto the vectored interrupts of the Z8001. | table of `spl` levels complete | - | open |
+| M2.1 | Function by function list of `sys/pdp`: keep, rewrite, drop. | every function of `sys/pdp` appears in the list (script) | - | draft 2026-12-30: `doc/design.md` |
+| M2.2 | Memory map: fixed addresses of the U880 side, kernel data, u page, windows, base text, overlay area, physical layout for 1 and 4 MB. | memory map in a machine-readable file, checked for overlaps | map agrees with the emulator board | draft 2026-12-30: `doc/design.md` |
+| M2.3 | u area: contents, kernel stack size (2 KB on the PDP-11), stack overflow check. | size of `struct user` from the compiler | - | draft 2026-12-30: `doc/design.md` |
+| M2.4 | Interfaces: trap frame, system call, signal frame, `ptrace`, core file, `vfork`. | structure offsets in C and assembler agree | - | draft 2026-12-30: `doc/design.md` |
+| M2.5 | Interrupt levels: mapping of `spl0` to `spl7` onto the vectored interrupts of the Z8001. | table of `spl` levels complete | - | draft 2026-12-30: `doc/design.md` |
 
 - **Gate G1:** owner's review of the document.
 
@@ -116,7 +116,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 | Package | Content | Unit tests | System tests | State |
 |---|---|---|---|---|
-| M3.1 | Host tool that creates, fills and checks a 2.11BSD file system (1 KB blocks, long names, big-endian). | inode, directory, indirect block and free list code; damaged images are detected | create, fill, read back, check; random file trees | open |
+| M3.1 | Host tool that creates, fills and checks a 2.11BSD file system (1 KB blocks, long names, big-endian). | inode, directory, indirect block and free list code; damaged images are detected | create, fill, read back, check; random file trees | done 2026-12-30: `tools/fs211.py`, `doc/filesystem.md`; images equal those of PL500's `mkfs` and pass its `fsck`; two errors of PL500 (`fsck` rejects the last inode, `dcheck` never runs its second pass) to be corrected with M5.3 |
 | M3.2 | Configuration: `config` for the new machine, generated files, kernel make file with overlays. | `config` output against expected files | kernel links, table and overlay checks pass | open |
 | M3.3 | Start code, traps, interrupts, clock, console output, `panic` with register dump. | trap frame layout | start messages, `panic` on purpose, clock rate | open |
 | M3.4 | Memory: `coremap`, page windows, `copyin`/`copyout`, `fubyte`, buffers and clists outside the data space. | `coremap` and page arithmetic on the host | copy routines at page and segment borders, bad addresses give `EFAULT` | open |

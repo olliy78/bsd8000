@@ -1,0 +1,119 @@
+# M2.1: what becomes of every function of usr/src/sys/pdp.  Checked against the sources by tests/test_design.py.
+# file  function  decision  note
+# keep: unchanged or nearly;  rewrite: same name and purpose, new body;  drop: nothing in its place;  net: with the network (M7)
+clock.c clkstart rewrite  the clock is a message of the U880 (vectored interrupt), nothing to start
+clock.c isprof keep  returns 0: no profiling clock
+conf.c iskmemdev keep
+conf.c isdisk rewrite  other table of major numbers
+conf.c chrtoblk rewrite  other table
+conf.c blktochr rewrite  other table
+cons.c cnattach drop  no address and unit on a UNIBUS
+cons.c cnopen rewrite  mailbox instead of KL11
+cons.c cnclose rewrite
+cons.c cnread keep
+cons.c cnwrite keep
+cons.c cnrint rewrite  blocks of characters from the mailbox
+cons.c cnioctl keep
+cons.c cnxint rewrite
+cons.c cnstart rewrite
+cons.c cnputc rewrite  polled output through the mailbox, for printf at level 7 and panic
+genassym.c main rewrite  offsets for assembler and C, checked by a test
+in_cksum.c in_cksum net  C version first
+kern_pdp.c ucall drop  calls kernel addresses from user mode; EPERM as in m8krun
+kern_pdp.c lock keep
+kern_pdp.c fetchi drop  data reads of text go through ptrace; number stays, nosys
+kern_pdp.c fperr rewrite  decided: nosys, the error code of the floating point emulation is in u_code of the signal
+kern_pdp.c nostk drop  programs of format E805 only; EINVAL
+kern_pdp.c phys drop  EPERM; memory is read through /dev/mem
+kern_pdp.c cpu_sysctl rewrite  other values
+machdep2.c startup rewrite  size of memory, coremap, windows
+machdep2.c mem_parity drop  no parity
+machdep2.c msprof drop
+machdep2.c ubinit drop
+machdep2.c boot rewrite
+machdep2.c dumpsys rewrite  M5.3
+machdep2.c _ioget drop
+machdep2.c _iomap drop
+machdep2.c initdisklabels rewrite  fixed partitions of the mailbox disks first
+machdep2.c disklabelalloc rewrite
+machdep.c setregs rewrite  r0 to r14, PC, FCW
+machdep.c sendsig rewrite  doc/syscall.md section 3
+machdep.c sigreturn rewrite  only the condition flags of the FCW are taken over
+machdep.c mapalloc drop  the U880 reaches all of memory
+machdep.c mapfree drop
+machdep.c sofub_alloc drop
+machdep.c sofub_relse drop
+mem.c mmrw rewrite  windows of 4 KB
+mem.c getmemc rewrite
+mem.c putmemc rewrite
+ram.c raminit drop
+ram.c ramopen drop
+ram.c ramstrategy drop
+ram.c ramstart drop
+trap.c trap rewrite
+trap.c syscall rewrite  same order of actions, other registers
+trap.c nosys keep
+mch_backup.s backup drop  the warning page replaces the repeated instruction
+mch_click.s copy rewrite  segmented ldir through the copy windows
+mch_click.s clear rewrite
+mch_click.s copyv rewrite
+mch_click.s fmove rewrite  becomes copyin and copyout with a click
+mch_copy.s fubyte rewrite  segmented access to segment 1, nofault in the u page
+mch_copy.s fuibyte rewrite
+mch_copy.s subyte rewrite
+mch_copy.s suibyte rewrite
+mch_copy.s fuword rewrite
+mch_copy.s fuiword rewrite
+mch_copy.s suword rewrite
+mch_copy.s suiword rewrite
+mch_copy.s copyin rewrite
+mch_copy.s copyiin rewrite
+mch_copy.s copyout rewrite
+mch_copy.s copyiout rewrite
+mch_copy.s copyinstr rewrite
+mch_copy.s copyoutstr rewrite
+mch_copy.s mtsd net  segmented access to segment 2
+mch_copy.s mfsd net
+mch_copy.s vcopyin net
+mch_copy.s vcopyout net
+mch_dump.s saveregs rewrite
+mch_dump.s savestate rewrite  registers and stack for panic
+mch_dump.s dump rewrite  M5.3
+mch_dzpdma.s dzdma drop
+mch_fpsim.s fptrap rewrite  the emulation of MUTOS-plus (fpemu.s)
+mch_KScall.s KScall net  doc/net_supervisor.md
+mch_KScall.s Kretu net
+mch_profile.s sprof drop
+mch_start.s start rewrite
+mch_start.s icode rewrite
+mch_trap.s call rewrite
+mch_trap.s iothndlr drop
+mch_trap.s syscall rewrite
+mch_trap.s emt rewrite  overlay switch of the user, sc #255
+mch_trap.s trap rewrite
+mch_trap.s powrdown drop
+mch_xxx.s delay rewrite
+mch_xxx.s noop rewrite
+mch_xxx.s idle rewrite
+mch_xxx.s setjmp rewrite  with segment and return stack
+mch_xxx.s longjmp rewrite
+mch_xxx.s resume rewrite
+mch_xxx.s addupc rewrite
+mch_xxx.s fioword drop  probes UNIBUS addresses
+mch_xxx.s copystr rewrite  C first
+mch_xxx.s clrbuf rewrite
+mch_xxx.s mapin rewrite  one word in the mapper for each kernel segment
+mch_xxx.s mapout rewrite
+mch_xxx.s savemap rewrite
+mch_xxx.s restormap rewrite
+mch_xxx.s savfp rewrite
+mch_xxx.s restfp rewrite
+mch_xxx.s stst rewrite
+mch_xxx.s scanc rewrite  C first
+mch_xxx.s locc rewrite  C first
+mch_xxx.s nextiv drop
+mch_xxx.s vattr_null keep  C
+scb.s unmap drop
+scb.s halt rewrite
+scb.s CGOOD drop
+scb.s CBAD drop

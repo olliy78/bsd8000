@@ -72,10 +72,43 @@ of a large table of contents as words, used a stale block for the second one, an
 The seed `libc.a` and `crt0.o` have the old symbols and the old archive header.  Until M1.6 the libc of PL500 replaces them, `tools/objconv.py`
 converts them: names of 8 characters stay as they are.  A name longer than 8 characters that a program needs from the seed library
 is given to `objconv.py` in a table (`old name`, `full name`); a missing entry shows as an undefined symbol.
-`tc.Toolset.stage1(newld=True)` links this way.  The images equal those of the seed `ld`, which only rounds E811 text to 256 bytes.
+`tc.Toolset.stage1()` links this way; the table for the seed library is `usr/src/lib/libc/z8001/seed/longnames`.  With `newas=False` the
+images equal those of the seed `ld`, which only rounds E811 text to 256 bytes.
 
 ## Order of the work
 
 1. `tools/aout.py`: reader and writer of both formats, `tools/objconv.py`.
 2. `ld`, `nm`, `ar`, `ranlib`, `strip`, `size` of PL500; `ld` without overlay thunks (M1.3).  Steps 1 and 2 are done (M1.1a).
 3. `as`: names of 32 characters and the string table.  Then `c1` and `c2` stop cutting names, and `Toolset.stage1()` uses all of them.
+   Done (M1.1b).
+
+## as
+
+The PL500 `as` is PDP-11 assembler; `usr/src/bin/as/z8001/` is the reconstructed C assembler of MUTOS (`doc/from_mutos8k.md`).  The syntax is
+that of the MUTOS compiler (`name module` ... `end name`), and for the same text the object is that of the MUTOS `as` apart from the
+symbol format (*tested*: every mnemonic of its table and the output of the compiler), with one exception:
+
+* `ldm address,register,#n` (to memory): the MUTOS `as` leaves out the address word and writes a broken object.  Corrected; our
+  compiler does not write `ldm`.  The fault is still in the `as` of mutos8k.
+
+Errors are stricter than there: division by zero, a comment or string open at the end of the file, and an overflow of the constant text end
+with a message.  The listing (`-l`) and byte swapping (`-d`, `-c`) of the MUTOS `as` are removed; PL500 has neither.
+
+Limits, constants in `as.h`, each tested at the limit and one above (`tests/test_as_limits.py`):
+
+| Limit | Value | Message |
+|---|---|---|
+| space for symbol records (10 bytes and the name, even) | 30,000 bytes | `as: symbol table overflow` |
+| symbols with different names in the hash table | 2,502 | `as: symbol table overflow` |
+| procedures in a module | 400 | `as: too many procedures` |
+| symbols in the output that a relocation word can name | 4,096 | `as: too many symbols for relocation` |
+| constant text | 616 bytes | `as: constant text overflow` |
+| source files | 32 | `as: too many files` |
+
+Differences from the PL500 `as`:
+
+* Options `-u`, `-`, `-o`, `--` as there; `-V` is accepted and ignored (overlays: M1.3).  Standard input is copied to `/tmp/atmXXXXXX`.
+* A message is the file name on one line, then letter, line and text.  Letters: `u` undefined symbol, `x` syntax, `a` operand, `e`
+  expression, `b` branch, `<` string or comment not closed, `g` character.  Exit status 2.  PL500 prints letter and line only.
+* A label defined twice is not diagnosed (no `m`), as in the MUTOS `as`.
+* One module for each run; several files are one text.

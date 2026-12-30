@@ -70,7 +70,7 @@ main() { extern int abcdefh; printf("%d\\n", twice(abcdefg_one + local)); }
 
 
 def test_name_collisions_are_reported(c1tools, tmp_path):
-    """c1 cuts external names to 8 characters with the "_": two names that become equal are reported"""
+    """the seed as keeps 8 characters of external names with the "_": two names that become equal are reported"""
     source = c1util.write(tmp_path, {"t.c": NAMES})[0]
     r = tc.compile(source, str(tmp_path / "out"), c1tools, stop="c0")
     assert tc.name_collisions([r.path]) == [("_abcdefg", ["_abcdefg_one", "_abcdefg_two"])]

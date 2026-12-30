@@ -3,7 +3,7 @@
   python3 -I tools/tc.py seed                              unpack the seed tools, print their directory
   python3 -I tools/tc.py cpp|c0|c1|c2                      build cpp, c0, c1 or c2 of 2.11BSD with the seed tools
                                                            (stage 1), print its path
-  python3 -I tools/tc.py ld|nm|ar|ranlib|size|strip        build the object file tool of 2.11BSD (stage 1), print its path
+  python3 -I tools/tc.py as|ld|nm|ar|ranlib|size|strip     build the assembler or object file tool (stage 1), print its path
   python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] [--stage1] FILE...
 
 Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
@@ -16,13 +16,13 @@ The passes and their command lines
        -u: plain char is unsigned; -P: profiling; -w: no warnings; -V: accepted and ignored.  Messages go to stderr as
        "file:line: text"; the exit status is 1 after an error.  c0 creates /tmp/proto.* for prototypes.
   c1   c1 TEMP1 TEMP2 OUT.s
-       Our c1 (stage 1) calls run-time routines of usr/src/lib/libc/z8001/gen, which link() adds (libz.a).  It cuts
-       external names to 8 characters ("_" included); name_collisions() reports the names that become equal.
+       Our c1 (stage 1) calls run-time routines of usr/src/lib/libc/z8001/gen, which link() adds (libz.a).  Names
+       have up to 32 characters ("_" included); the seed as keeps 8, name_collisions() reports those that become equal.
   c2   c2 [-n] IN.s OUT.s                  optimizer (-O); -n: statistics on stderr
-  as   as -u -o OUT.o IN.s
+  as   as -u -o OUT.o IN.s             stage1(): the as of BSD 8000 (build_as); stage1(newas=False): the seed one
   ld   ld -X [-i] [-s] -o OUT crt0.o OBJ... libc.a      -i: separate I and D (magic E811)
-       With Toolset.newld (stage1(newld=True), build_ld) link() converts crt0, libc and the objects of the seed as with
-       objconv and runs the ld of 2.11BSD instead.
+       With Toolset.newld (the default of stage1(), build_ld) link() converts crt0, libc and objects of the seed as
+       with objconv (long names: lib/libc/z8001/seed/longnames) and runs the ld of 2.11BSD instead of the seed one.
 
 As a module
   Seed().directory()                    the unpacked seed tools
@@ -81,6 +81,7 @@ SRC = os.path.join(env.ROOT, "usr", "src")
 # temporary helpers for programs on the MUTOS seed libc, until the libc of 2.11BSD (plan M1.6)
 SEEDLIB = os.path.join(LIBC, "z8001", "seed")
 CPP_HEADERS = os.path.join(SEEDLIB, "include")
+LONGNAMES = os.path.join(SEEDLIB, "longnames")     # names of the seed libc longer than 8 characters (objconv)
 CPP_DEFINES = ("z8001", "LIBVMF=1", "NVMPGS=12")
 # relative to usr/src: cpp, its virtual memory library, and what it needs from the libc of 2.11BSD
 CPP_MODULES = ("lib/cpp/cpp.c", "lib/cpp/cpc.c", "lib/cpp/token.c", "usr.lib/libvmf/vmf.c", "lib/libc/gen/bzero.c",
@@ -90,6 +91,7 @@ CPP_MODULES = ("lib/cpp/cpp.c", "lib/cpp/cpc.c", "lib/cpp/token.c", "usr.lib/lib
 C1_MODULES = ("c10.c", "c11.c", "c12.c", "c13.c")          # of CCOM, compiled with -Dz8001
 C1_Z8001 = ("c10.c", "c11.c", "c13.c", "c14.c")            # of C1DIR
 C1_NO_OPT = ()              # modules ("c12.c", "z8001/c10.c") that are not optimised
+TOOLS_NO_OPT = ("bin/as/z8001/as_y.c", "bin/as/z8001/as_tab.c")     # modules of TOOLS that c2 cannot hold
 TIMEOUT = 900               # seconds for one pass
 
 SEED_SHA256 = {
@@ -245,6 +247,7 @@ class Toolset:
     include: str
     helpers: str = None     # archive of the run-time routines our c1 calls, linked before libc
     newld: str = None       # the ld of 2.11BSD (build_ld): link() then converts its inputs and uses it instead of `ld`
+    newas: bool = False     # `as_` is the as of BSD 8000 (build_as), whose objects only `newld` reads
 
     @classmethod
     def seed(cls, seed=None):
@@ -254,14 +257,25 @@ class Toolset:
                    crt0=j("lib/crt0.o"), libc=j("lib/libc.a"), include=j("include"))
 
     @classmethod
-    def stage1(cls, include=None, newld=False, **kw):
-        """cpp, c0, c1 and c2 of 2.11BSD.  `include` is the /usr/include of the compiled programs, include_tree() for the
-        headers of this tree; default: those of the seed, which belong to the libc that link() uses."""
+    def stage1(cls, include=None, newld=True, newas=None, **kw):
+        """cpp, c0, c1 and c2 of 2.11BSD with the as and ld of BSD 8000, all built by the seed tools.  newld=False:
+        the seed ld and with it the seed as; newas=False: only the seed as.  `include` is the /usr/include of the
+        compiled programs, include_tree() for the headers of this tree; default: those of the seed, which belong to the
+        libc that link() uses."""
+        newas = newld if newas is None else newas
+        if newas and not newld:
+            raise ToolError("driver", None, "the new as needs the new ld")
         t = cls.seed()
         t = t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), c2=build_c2(t), helpers=build_helpers(t))
         t = t.replace(cpp=build_cpp(t))
         if newld:
-            t = t.replace(newld=build_ld(t))
+            boot = os.path.join(WORK, "stage1", "boot")       # apart from what `tc.py ld` and `tc.py as` write
+            ld = build_ld(t, boot)
+            if newas:
+                assembler = build_as(t.replace(newld=ld), boot)
+                t = t.replace(as_=assembler, newas=True)
+                t = t.replace(helpers=build_helpers(t, os.path.join(WORK, "stage1", "helpers")))
+            t = t.replace(newld=ld)
         return t.replace(include=include or t.include)
 
     def replace(self, **kw):
@@ -477,9 +491,9 @@ def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop
     try:
         obj = assemble(text)
     except ToolError as e:
-        if "symbol table overflow" not in e.output:
+        if tools.newas or "symbol table overflow" not in e.output:
             raise
-        # The seed as holds too few symbols for a module like cpp.c (until the as of M1.1): leave out the lines
+        # The seed as holds too few symbols for a module like cpp.c: leave out the lines
         # "~name" that c1 writes for adb, which change nothing in text and data.
         obj = assemble(re.sub(rb"(?m)^~.*\n", b"", text))
     _write_atomic(out(".o"), obj)
@@ -622,6 +636,8 @@ TOOLS = {
                    "strchr", "strrchr"), ()),
     "size": (("bin/size.c",) + _lib("nsym", "strerror"), ()),
     "strip": (("bin/strip.c",) + _lib("nsym", "compat", "fs"), ()),
+    "as": (tuple("bin/as/z8001/as_%s.c" % n for n in ("y", "lex", "misc", "code", "main", "dir", "ini", "tab", "hash",
+                                                     "data")), ()),
 }
 # nlist() of 2.11BSD and the offset functions it calls, for programs that use it
 NLIST_MODULES = ("lib/libc/gen/nlist.c", _LIB["nsym"])
@@ -654,16 +670,22 @@ def build_modules(name, modules, tools, outdir, edits=None, jobs=None, stop="o",
     name ("ld.c", "exec.h" is not possible) to [(old, new)] changes of the copy that is compiled."""
     changes = dict(edits or {})
     for base, c in changes.items():
-        found = [m for m in modules if os.path.basename(m) == base]
+        if base.endswith(".h"):         # a header beside the modules
+            found = [os.path.join(os.path.dirname(m), base) for m in modules]
+            found = [h for h in found if os.path.isfile(os.path.join(SRC, h))]
+        else:
+            found = [m for m in modules if os.path.basename(m) == base]
         if not found:
             raise ToolError("driver", None, "no module %s in %s" % (base, name))
         _edit({base: _read(os.path.join(SRC, found[0]))}, {base: c})        # fail at once
     options = tool_options(name, tools)
 
     def module(m):
-        base = os.path.basename(m)
-        return compile(os.path.join(SRC, m), os.path.join(outdir, "obj-" + name, os.path.dirname(m)), tools, opt=opt,
-                       stop=stop, edits={base: changes[base]} if base in changes else None, cache=cache, **options)
+        here = {os.path.basename(m)} | {h for h in changes if h.endswith(".h")
+                                        and os.path.isfile(os.path.join(SRC, os.path.dirname(m), h))}
+        return compile(os.path.join(SRC, m), os.path.join(outdir, "obj-" + name, os.path.dirname(m)), tools,
+                       opt=opt and m not in TOOLS_NO_OPT, stop=stop,
+                       edits={b: changes[b] for b in here if b in changes} or None, cache=cache, **options)
 
     with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
         return list(pool.map(module, modules))
@@ -678,6 +700,12 @@ def build_tool(name, tools=None, outdir=None, edits=None, jobs=None, opt=True, c
     out = os.path.join(outdir, name)
     link([r.path for r in results], out, tools, separate=True, cache=cache)
     return out
+
+
+def build_as(tools=None, outdir=None, edits=None, jobs=None, cache=DEFAULT_CACHE):
+    """the as of BSD 8000 (usr/src/bin/as/z8001) -> path of outdir/as.  It needs tools.newld; for Toolset.as_ set
+    newas=True with it."""
+    return build_tool("as", tools, outdir, edits, jobs, cache=cache)
 
 
 def build_ld(tools=None, outdir=None, edits=None, jobs=None, cache=DEFAULT_CACHE):
@@ -707,6 +735,8 @@ def compile_many(sources, outdir, tools=None, jobs=None, **kw):
 def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CACHE):
     """Link OBJECTS (.o and .a, in this order) with crt0 and libc into OUT."""
     tools = tools or Toolset.seed()
+    if tools.newas and not tools.newld:
+        raise ToolError("driver", None, "the objects of the new as need the new ld", out)
     files = {"crt0.o": _read(tools.crt0), "libc.a": _read(tools.libc)}
     libs = ["libc.a"]
     if tools.helpers:
@@ -721,7 +751,11 @@ def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CA
         names.append(n)
     args = ["-X"] + (["-i"] if separate else []) + (["-s"] if strip else []) + ["-o", "a.out", "crt0.o"] + names + libs
     if tools.newld:
-        files = {n: d if d.startswith(aout.ARMAG) else objconv.convert(d) for n, d in files.items()}
+        # the start file, the library and whatever the seed as made have symbols of 8 characters; the names that are
+        # longer are given by the table
+        names = objconv.read_table(LONGNAMES)
+        files = {n: d if d.startswith(aout.ARMAG) or objconv.is_new(d) else objconv.convert(d, names)
+                 for n, d in files.items()}
     result, messages = _step("ld", tools.newld or tools.ld, args, files, ["a.out"], cache, source=out)
     if "ndefined" in messages:
         raise ToolError("ld", 0, messages, out)
@@ -735,7 +769,7 @@ def sizes(program):
     return tuple(int.from_bytes(head[i:i + 2], "big") for i in (2, 4, 6))
 
 
-# characters of a symbol that c1, as and ld keep, the leading "_" included
+# characters of a symbol that the seed as and ld keep, the leading "_" included (c1, the new as and ld keep 32)
 NAME_LENGTH = 8
 
 

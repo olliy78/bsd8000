@@ -98,6 +98,8 @@
 /* condition codes that may still be looked at, see ccsafe() */
 #define	CCNONE	0
 #define	CCZS	((1<<JEQ) | (1<<JNE) | (1<<JPL) | (1<<JMI))
+/* longest operand that is remembered: a name of MAXCPS characters with its offset and register */
+#define	MAXOP	(MAXCPS + 16)
 #endif
 
 struct node {
@@ -152,13 +154,16 @@ char	revbr[];
 #ifdef z8001
 /* r0-r15, rr0-rr14, rl0-rl7, rh0-rh7 */
 #define	NSLOT	40
-char	regs[NSLOT][MAXCPS + 1];
+char	regs[NSLOT][MAXOP + 1];
+char	conloc[MAXOP + 1];
+char	conval[MAXOP + 1];
+char	ccloc[MAXOP + 1];
 #else
 char	regs[12][MAXCPS + 1];
-#endif
 char	conloc[MAXCPS + 1];
 char	conval[MAXCPS + 1];
 char	ccloc[MAXCPS + 1];
+#endif
 
 #define	RT1	10
 #define	RT2	11

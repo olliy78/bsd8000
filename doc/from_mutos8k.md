@@ -8,5 +8,6 @@ Each part was copied once and lives here from then on.  Commits are those of the
 | `usr/src/lib/ccom/z8001/` | `mutos-plus/userspace/c1/` | `fa076a00d8a360d28b4cc1da1e8bc5e874934979` | code templates, addressing, register rules; the C text is based on PL500 |
 | `tools/cvopt.py` | `tools/userspace/cvopt_z8k.py` | `fa076a00d8a360d28b4cc1da1e8bc5e874934979` | only the conversion, in English |
 | `usr/src/lib/c2/` (`#ifdef z8001`, `z8001/`) | `mutos-plus/userspace/c2/` | `549b3d273e4e3ea58cadf421a17f576b99278c4e` | syntax of the assembler lines and operator table; data flow written anew after PL500 |
+| `usr/src/bin/as/z8001/` | `mutos-plus/userspace/as/` | `549b3d273e4e3ea58cadf421a17f576b99278c4e` | object format and names of this system, symbol table, options and messages of PL500 `as` (`doc/object_format.md`, "as"); the grammar unchanged |
 
 The Z8000 core of `m8krun` is not copied: it comes from the emulator project at build time.

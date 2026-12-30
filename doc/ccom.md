@@ -27,7 +27,7 @@ A `long` constant is `LCON`, type, **high word, low word**.  Expressions are in 
 |---|---|---|---|
 | type word | `TYPE` 017, `PTR` 020, `FUNC` 040, `ARRAY` 060, 4+2+2+... bits | `TYPE` 07, `PTR` 010, `FUNC` 020, `ARRAY` 030 | change the masks in `c1.h`, look for literal type numbers in the code tables |
 | new types | `UNCHAR` 8, `UNLONG` 9, `VOID` 10 | none | section 4 |
-| names | dynamic, up to 32 characters | 8 characters | *M1.1*; until then cut to 8 with a collision report |
+| names | dynamic, up to 32 characters | 8 characters | not cut any more (M1.1b) |
 | `SETSTK` | stack need without the save area (`-maxauto+STAUTO`) | subtracts 12 itself | drop the subtraction |
 | `ASSEM` 223 | text of an `asm` statement | unknown | pass the text through |
 | structure size operand of `STRASG`, `FSEL` order | as in V7 | as in V7 | none |
@@ -87,7 +87,12 @@ What is machine code generation throughout is in `usr/src/lib/ccom/z8001/`, with
 
 * Operators beyond PL500, internal to `c1`: `ZRSH`, `ASZRSH` (constant unsigned right shift), `UTOC` 130 (zero extension), bit operations 131 to 135.
 * Division and long arithmetic without a fitting instruction call the routines in `usr/src/lib/libc/z8001/gen`.
-* Names keep their length inside `c1` and are cut to 8 characters on output until M1.1; `tc.name_collisions()` reports names that become equal.
+* Names are written as long as `c0` passes them (31 characters and the `_`); `c2` keeps them.  `tc.name_collisions()` is still used for the two
+  programs the seed `as` assembles first (`as`, `ld`).
+* Error of the seed compiler, found with `as` and corrected under `z8001`: the hash `switch` divided case values of 0100000 and above as
+  signed, so `case -1:` was never reached there.
+* `if (p - q < 0)` uses the condition codes of the subtraction, overflow included, as on the PDP-11 (`cctab` of PL500: operator 41, `rest`).  When the
+  difference does not fit into 16 bits, the branch therefore follows the true sign and not the sign of the 16-bit result.  Kept.
 * Signed plain `char` costs nothing measurable: in the modules of `c0` 34 `extsb`, against 34 equally long clearing instructions for unsigned
   (text 28,922 and 28,918 bytes, *measured*).
 
@@ -128,7 +133,7 @@ from the 2.11BSD libc `bzero`, `memcpy`, `memset`, `strchr`, `strrchr`, `getopt`
 first one, and that one processes the sources of the second.
 
 Under `z8001`: predefined `__z8001__`, `z8001`, `__BSD2_11__`, `BSD2_11`, `unix`; 16-bit marks in the symbol tree; the output file is made with
-`creat`; `include_next` and `warnings` renamed, because they are equal to other names in 8 characters (until M1.1).
+`creat`; `include_next` and `warnings` renamed, because they are equal to other names in 8 characters (the seed tools still cut there).
 
 `cc` (`tc.build_cc`): the pass names of PL500; `as` without `-V`; until M1.6 `fork` for `vfork`.  It runs all passes under `m8krun`.
 
@@ -145,7 +150,8 @@ All three are errors of the original, corrected under `z8001` only:
 
 ### Known limits
 
-* The seed `as` runs out of symbol table on `cpp.c`; `tc.py` leaves out the debug lines, `cc` in the guest cannot.  M1.1.
+* The seed `as` runs out of symbol table on `cpp.c`; `tc.py` leaves out the debug lines when it uses the seed `as`.  The `as` of BSD 8000
+  takes the whole file.
 * `usr/include` has links that lead out of the directory (`float.h` even to the root); `tc.include_tree()` makes a resolved copy.
 * `cc`: `-pg`, `-L`, `-t0`, `-t1`, `-t2` are not tested, `-p` only by the arguments passed on.  `cpp`: `-V` is not tested.
 * `cc.1` has the default directories of `-B` and `-t` the other way round than `cc.c`.  Not changed.

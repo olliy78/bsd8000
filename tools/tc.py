@@ -5,6 +5,8 @@
                                                            (stage 1), print its path
   python3 -I tools/tc.py as|ld|nm|ar|ranlib|size|strip     build the assembler or object file tool (stage 1), print its path
   python3 -I tools/tc.py libc                              build the libc of 2.11BSD, print the path of libc.a
+  python3 -I tools/tc.py toolchain [-o DIR] [-j N] [--no-cache]
+                                                           stage 1, 2, 3, compare 2 and 3, install (doc/toolchain.md)
   python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] [--stage1] FILE...
 
 Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
@@ -29,6 +31,7 @@ As a module
   Seed().directory()                    the unpacked seed tools
   Toolset.seed() / Toolset.stage1()     the set of passes in use; .replace(c0=path) swaps one pass
   Toolset.bsd()                         stage 1 linking with the libc of 2.11BSD (build_libc), for m8krun --abi bsd
+  Toolset.stage2()                      the self-built tools, which run under m8krun --abi bsd; build_toolchain()
   compile(source, outdir, tools, ...)   -> Result;  compile_many() in parallel;  link();  build_c0()
   ToolError(passname, status, output)   every failure of a pass
 
@@ -258,6 +261,7 @@ class Toolset:
     helpers: str = None     # archive of the run-time routines our c1 calls, linked before libc
     newld: str = None       # the ld of 2.11BSD (build_ld): link() then converts its inputs and uses it instead of `ld`
     newas: bool = False     # `as_` is the as of BSD 8000 (build_as), whose objects only `newld` reads
+    abi: str = "mutos"      # the system call interface the passes themselves run under: m8krun --abi
 
     @classmethod
     def seed(cls, seed=None):
@@ -267,24 +271,27 @@ class Toolset:
                    crt0=j("lib/crt0.o"), libc=j("lib/libc.a"), include=j("include"))
 
     @classmethod
-    def stage1(cls, include=None, newld=True, newas=None, **kw):
+    def stage1(cls, include=None, newld=True, newas=None, outdir=None, **kw):
         """cpp, c0, c1 and c2 of 2.11BSD with the as and ld of BSD 8000, all built by the seed tools.  newld=False:
         the seed ld and with it the seed as; newas=False: only the seed as.  `include` is the /usr/include of the
         compiled programs, include_tree() for the headers of this tree; default: those of the seed, which belong to the
-        libc that link() uses."""
+        libc that link() uses.  outdir: build below it instead of work/stage1.  kw: jobs, cache."""
         newas = newld if newas is None else newas
         if newas and not newld:
             raise ToolError("driver", None, "the new as needs the new ld")
         t = cls.seed()
-        t = t.replace(c0=build_c0(t, **kw), c1=build_c1(t, **kw), c2=build_c2(t), helpers=build_helpers(t))
-        t = t.replace(cpp=build_cpp(t))
+        work = outdir or os.path.join(WORK, "stage1")
+        cache = {"cache": kw["cache"]} if "cache" in kw else {}
+        t = t.replace(c0=build_c0(t, outdir, **kw), c1=build_c1(t, outdir, **kw), c2=build_c2(t, outdir, **kw),
+                      helpers=build_helpers(t, outdir, **cache))
+        t = t.replace(cpp=build_cpp(t, outdir, **kw))
         if newld:
-            boot = os.path.join(WORK, "stage1", "boot")       # apart from what `tc.py ld` and `tc.py as` write
-            ld = build_ld(t, boot)
+            boot = os.path.join(work, "boot")       # apart from what `tc.py ld` and `tc.py as` write
+            ld = build_ld(t, boot, **kw)
             if newas:
-                assembler = build_as(t.replace(newld=ld), boot)
+                assembler = build_as(t.replace(newld=ld), boot, **kw)
                 t = t.replace(as_=assembler, newas=True)
-                t = t.replace(helpers=build_helpers(t, os.path.join(WORK, "stage1", "helpers")))
+                t = t.replace(helpers=build_helpers(t, os.path.join(work, "helpers"), **cache))
             t = t.replace(newld=ld)
         return t.replace(include=include or t.include)
 
@@ -295,6 +302,12 @@ class Toolset:
         t = tools or cls.stage1(include=include_tree())
         lib = build_libc(t, outdir, **kw)
         return t.replace(crt0=lib.crt0, libc=lib.libc, helpers=None)
+
+    @classmethod
+    def stage2(cls, outdir=None, jobs=None, cache=None):
+        """the self-built tool chain (plan M1.4): the tools of BSD 8000 compiled by stage 1, linked with the libc of 2.11BSD,
+        running under m8krun --abi bsd.  Built below `outdir` (default work/stages); cache: a Cache (default: DEFAULT_CACHE)."""
+        return build_toolchain(outdir or os.path.join(WORK, "stages"), jobs, cache or DEFAULT_CACHE, stages=2).tools
 
     def replace(self, **kw):
         return dataclasses.replace(self, **kw)
@@ -338,14 +351,17 @@ class Cache:
 DEFAULT_CACHE = Cache()
 
 
-def run_guest(program, args, cwd, include=None, timeout=TIMEOUT, root=None, mounts=None):
+def run_guest(program, args, cwd, include=None, timeout=TIMEOUT, root=None, mounts=None, abi="mutos"):
     """Run a Z8001 program under m8krun with `cwd` as /w -> (status, output).  `root`: a directory above `cwd` to be seen
     as /w instead (the program starts in the matching directory below it); `mounts` {guest directory: host directory}.  Programs with separate I and D (E811,
-    E831) and with overlays (E830) run with the memory model of the EM1024, all others (the seed tools) with that of the EM256."""
+    E831) and with overlays (E830) run with the memory model of the EM1024, all others (the seed tools) with that of the EM256.
+    `abi`: the system call interface of the program."""
     with open(program, "rb") as f:
         magic = f.read(2)
     cmd = [m8krun.program()]
-    if magic not in (b"\xe8\x11", b"\xe8\x30", b"\xe8\x31"):
+    if abi != "mutos":
+        cmd += ["--abi", abi]
+    elif magic not in (b"\xe8\x11", b"\xe8\x30", b"\xe8\x31"):
         cmd.append("--em256")
     cmd += ["-m", "/w=" + os.path.abspath(root or cwd)]
     for guest, host in sorted((mounts or {}).items()):
@@ -375,14 +391,15 @@ def run_guest(program, args, cwd, include=None, timeout=TIMEOUT, root=None, moun
     return status, text
 
 
-def _step(passname, program, args, files, outputs, cache, include=None, source=None):
+def _step(passname, program, args, files, outputs, cache, include=None, source=None, abi="mutos"):
     """Run one pass on `files` ({name: bytes}) -> ({output name: bytes}, messages)."""
     key = None
     if cache is not None:
         system = _tree(include, lambda n: True) if include else {}
         key = _sha(json.dumps([passname, _sha_file(program), _sha_file(m8krun.program()), list(args), list(outputs),
                                [(n, _sha(files[n])) for n in sorted(files)],
-                               [(n, _sha(system[n])) for n in sorted(system)]]).encode())
+                               [(n, _sha(system[n])) for n in sorted(system)]]
+                              + ([] if abi == "mutos" else [abi])).encode())
         found = cache.get(key, outputs)
         cache.note(passname, found is not None)
         if found:
@@ -393,7 +410,7 @@ def _step(passname, program, args, files, outputs, cache, include=None, source=N
             os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
             with open(os.path.join(d, name), "wb") as f:
                 f.write(data)
-        status, messages = run_guest(program, args, d, include)
+        status, messages = run_guest(program, args, d, include, abi=abi)
         if status != 0:
             raise ToolError(passname, status, messages, source)
         result = {}
@@ -415,7 +432,7 @@ def preprocess_tree(source, out, tools, cwd, root, includes=(), defines=(), opti
     args = list(options) + ["-D" + d for d in defines] + ["-I" + d for d in includes] + [source, "/out/out.i"]
     # the guest has names of 14 characters: the output gets its real name afterwards
     with tempfile.TemporaryDirectory(dir=outdir) as tmp:
-        status, messages = run_guest(tools.cpp, args, cwd, tools.include, root=root,
+        status, messages = run_guest(tools.cpp, args, cwd, tools.include, root=root, abi=tools.abi,
                                      mounts=dict(mounts or {}, **{"/out": tmp}))
         if status != 0:
             raise ToolError("cpp", status, messages, source)
@@ -457,7 +474,7 @@ def compile(source, outdir, tools=None, opt=False, defines=(), includes=(), stop
     messages = []
 
     def step(passname, program, args, files, outputs, include=None):
-        result, text = _step(passname, program, args, files, outputs, cache, include, source)
+        result, text = _step(passname, program, args, files, outputs, cache, include, source, tools.abi)
         messages.append(text)
         return result
 
@@ -529,7 +546,8 @@ def host_preprocess(source, out, defines=(), includes=(), cwd=None):
     lines = []
     for line in r.stdout.split(b"\n"):
         if line.startswith(b"# "):              # gcc adds flags behind the file name
-            line = b" ".join(line.split(b" ")[:3])
+            # the names of the files of this tree relative to it: no host path in the preprocessed text
+            line = b" ".join(line.split(b" ")[:3]).replace(b'"' + os.fsencode(env.ROOT + os.sep), b'"')
         lines.append(line)
     _write_atomic(out, b"\n".join(lines))
     return out
@@ -619,7 +637,7 @@ def build_cc(tools=None, outdir=None, edits=None, opt=True, cache=DEFAULT_CACHE)
     tools = tools or Toolset.stage1()
     outdir = outdir or os.path.join(WORK, "stage1")
     r = compile(os.path.join(env.ROOT, "usr", "src", "bin", "cc.c"), os.path.join(outdir, "obj-cc"), tools, opt=opt,
-                cache=cache, edits=edits, defines=["z8001"], includes=cpp_includes(tools))
+                cache=cache, edits=edits, defines=["z8001", "MUTOS_SEED"], includes=cpp_includes(tools))
     out = os.path.join(outdir, "cc")
     link([r.path], out, tools, separate=True, cache=cache)
     return out
@@ -777,7 +795,7 @@ def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CA
         names = objconv.read_table(LONGNAMES)
         files = {n: d if d.startswith(aout.ARMAG) or objconv.is_new(d) else objconv.convert(d, names)
                  for n, d in files.items()}
-    result, messages = _step("ld", tools.newld or tools.ld, args, files, ["a.out"], cache, source=out)
+    result, messages = _step("ld", tools.newld or tools.ld, args, files, ["a.out"], cache, source=out, abi=tools.abi)
     if "ndefined" in messages:
         raise ToolError("ld", 0, messages, out)
     _write_atomic(out, result["a.out"], 0o755)
@@ -1088,7 +1106,7 @@ def build_libc(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=D
              one("stdio", "sfloat", os.path.join(Z8001LIB, "stdio", "sfloat.c"), None)]
     files = {"pfcom.o": _read(paths["pfcom"]), "fltused.o": _read(extra[0]), "sfloat.o": _read(extra[1])}
     merged, messages = _step("ld", tools.newld or tools.ld, ["-r", "-o", "a.out", "pfcom.o", "fltused.o", "sfloat.o"],
-                             files, ["a.out"], cache, source="pfcom.o")
+                             files, ["a.out"], cache, source="pfcom.o", abi=tools.abi)
     if "ndefined" in messages:
         raise ToolError("ld", 0, messages, "pfcom.o")
     paths["pfcom"] = os.path.join(outdir, "obj", "stdio", "pfcom-all.o")
@@ -1109,7 +1127,7 @@ def build_libc(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=D
                      defines=["z8001"] if n.endswith(".c") else []).path for n in ("mcrt0.s", "mcount.s", "mon.c")]
     files = {os.path.basename(p): _read(p) for p in parts}
     merged, messages = _step("ld", tools.newld or tools.ld, ["-r", "-o", "a.out"] + list(files), files, ["a.out"], cache,
-                             source="mcrt0.o")
+                             source="mcrt0.o", abi=tools.abi)
     mcrt0 = os.path.join(outdir, "mcrt0.o")
     _write_atomic(mcrt0, merged["a.out"])
     order = dict(members)
@@ -1181,10 +1199,177 @@ def build_c2(tools=None, outdir=None, edits=None, jobs=None, opt=False, cache=DE
     return out
 
 
+# ---- the self-built tool chain (plan M1.4), doc/toolchain.md: stage 2 and 3 are the same sources compiled by the stage
+# before, linked with the libc of 2.11BSD, and run under m8krun --abi bsd.  Nothing of the seed libc is in them.
+
+# program -> (modules relative to usr/src, -D beyond z8001, include directories relative to usr/src); c1 is built apart
+NATIVE = {
+    "cpp": (("lib/cpp/cpp.c", "lib/cpp/cpc.c", "lib/cpp/token.c", "usr.lib/libvmf/vmf.c"),
+            ("LIBVMF=1", "NVMPGS=12"), ("lib/cpp",)),
+    "cc": (("bin/cc.c",), (), ()),
+    "c0": (tuple("lib/ccom/" + m for m in C0_MODULES), (), ()),
+    "c1": (tuple("lib/ccom/" + m for m in C1_MODULES) + tuple("lib/ccom/z8001/" + m for m in C1_Z8001), (), ("lib/ccom",)),
+    "c2": (tuple("lib/c2/" + m for m in C2_MODULES), (), ("lib/c2",)),
+    "as": (TOOLS["as"][0], (), ()),
+    "ld": (("bin/ld/ld.c", "usr.lib/libvmf/vmf.c"), ("NUM_VM_PAGES=20",), ("bin/ar",)),
+    "nm": (("bin/nm/nm.c",), (), ("bin/ar",)),
+    "ar": (tuple(m for m in TOOLS["ar"][0] if m.startswith("bin/ar/")), (), ("bin/ar",)),
+    "ranlib": (tuple(m for m in TOOLS["ranlib"][0] if not m.startswith("lib/")), (), ("bin/ar",)),
+    "size": (("bin/size.c",), (), ()),
+    "strip": (("bin/strip.c",), (), ()),
+    # writes the message file of strerror(), /etc/syserrlst, from the table of liberrlst
+    "mkerrlst": (("usr.bin/mkerrlst/mkerrlst.c", "usr.lib/liberrlst/errlst.c"), (), ()),
+}
+# where the programs and libraries go, as in 2.11BSD
+LAYOUT = {"cc": "bin/cc", "as": "bin/as", "ld": "bin/ld", "nm": "bin/nm", "ar": "bin/ar", "size": "bin/size",
+          "strip": "bin/strip", "ranlib": "usr/bin/ranlib", "cpp": "lib/cpp", "c0": "lib/c0", "c1": "lib/c1",
+          "c2": "lib/c2", "mkerrlst": "usr/bin/mkerrlst", "crt0.o": "lib/crt0.o", "mcrt0.o": "lib/mcrt0.o",
+          "libc.a": "lib/libc.a", "syserrlst": "etc/syserrlst"}
+LIBRARIES = ("crt0.o", "mcrt0.o", "libc.a", "syserrlst")          # not programs
+
+
+def native_modules(name):
+    """-> [(source relative to usr/src, further -D, include directories)] of the program `name`"""
+    modules, defines, includes = NATIVE[name]
+    return [(m, list(defines), [os.path.join(SRC, d) for d in includes]
+             if not (name == "c1" and "/z8001/" not in m) else []) for m in modules]
+
+
+def build_native(name, tools, libc, outdir, edits=None, jobs=None, cache=DEFAULT_CACHE):
+    """the program `name` of NATIVE compiled and assembled with `tools` and linked by their ld with `libc` (a Libc)
+    -> path of outdir/name.  tools.include must be include_tree().  `edits` maps a source path relative to usr/src to
+    [(old, new)] changes of the copy that is compiled (counter-checks of the tests)."""
+    changes = dict(edits or {})
+    modules = native_modules(name)
+    unknown = set(changes) - {m for m, _, _ in modules}
+    if unknown:
+        raise ToolError("driver", None, "no module %s in %s" % (sorted(unknown), name))
+    for n, c in changes.items():
+        _edit({n: _read(os.path.join(SRC, n))}, {n: c})     # fail at once
+
+    def module(item):
+        source, defines, includes = item
+        base = os.path.basename(source)
+        return compile(os.path.join(SRC, source), os.path.join(outdir, "obj-" + name, os.path.dirname(source)), tools,
+                       opt=source not in TOOLS_NO_OPT, defines=["z8001"] + defines, includes=includes,
+                       edits={base: changes[source]} if source in changes else None, cache=cache).path
+
+    with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
+        objects = list(pool.map(module, modules))
+    if name == "c1":            # the code templates, converted on the host
+        table = _read(os.path.join(C1DIR, "table.s")).decode("ascii")
+        generated = os.path.join(outdir, "gen", "table_z8k.s")
+        _write_atomic(generated, cvopt.convert(table, data_strings=True).encode("ascii"))
+        objects.append(compile(generated, os.path.join(outdir, "obj-c1"), tools, cache=cache).path)
+    out = os.path.join(outdir, name)
+    link(objects, out, tools.replace(crt0=libc.crt0, libc=libc.libc, helpers=None), separate=True, cache=cache)
+    return out
+
+
+def build_stage(tools, libc, outdir, edits=None, jobs=None, cache=DEFAULT_CACHE):
+    """all programs of NATIVE -> {name: path}; `edits` maps a program name to the edits of build_native"""
+    unknown = set(edits or {}) - set(NATIVE)
+    if unknown:
+        raise ToolError("driver", None, "no program %s" % sorted(unknown))
+    return {name: build_native(name, tools, libc, outdir, (edits or {}).get(name), jobs, cache) for name in NATIVE}
+
+
+def stage_toolset(tools, programs, libc):
+    """the Toolset of the programs of build_stage, linking with `libc`; `tools` gives the include directory"""
+    return Toolset(cpp=programs["cpp"], c0=programs["c0"], c1=programs["c1"], c2=programs["c2"], as_=programs["as"],
+                   ld=programs["ld"], newld=programs["ld"], newas=True, crt0=libc.crt0, libc=libc.libc,
+                   include=tools.include, abi="bsd")
+
+
+def error_messages(mkerrlst, outdir):
+    """run `mkerrlst` (a program of a stage) -> the path of outdir/syserrlst, the message file of strerror()"""
+    os.makedirs(outdir, exist_ok=True)
+    status, messages = run_guest(mkerrlst, ["-o", "syserrlst"], outdir, abi="bsd")
+    if status != 0:
+        raise ToolError("mkerrlst", status, messages)
+    return os.path.join(outdir, "syserrlst")
+
+
+def stage_files(programs, libc):
+    """{name: path} of everything a stage consists of"""
+    return dict(programs, **{"crt0.o": libc.crt0, "mcrt0.o": libc.mcrt0, "libc.a": libc.libc,
+                             "syserrlst": error_messages(programs["mkerrlst"],
+                                                         os.path.dirname(programs["mkerrlst"]))})
+
+
+@dataclasses.dataclass
+class Toolchain:
+    stage2: dict            # {name: path}
+    stage3: dict
+    differences: list       # names that differ between stage 2 and stage 3
+    tools: Toolset          # the Toolset of stage 2
+
+
+def build_toolchain(outdir, jobs=None, cache=DEFAULT_CACHE, edits=None, stages=3):
+    """stage 1 (seed), 2 and 3 below `outdir` -> Toolchain.  stages=2 stops after stage 2 (stage3 and differences
+    empty).  `edits` maps 2 or 3 to the edits of build_stage for that stage (counter-checks)."""
+    edits = edits or {}
+    include = include_tree()
+    first = Toolset.stage1(include=include, outdir=os.path.join(outdir, "stage1"), jobs=jobs, cache=cache)
+    libc1 = build_libc(first, os.path.join(outdir, "stage1", "libc"), jobs=jobs, cache=cache)
+    programs2 = build_stage(first, libc1, os.path.join(outdir, "stage2"), edits.get(2), jobs, cache)
+    second = stage_toolset(first, programs2, libc1)
+    files2 = stage_files(programs2, libc1)
+    if stages == 2:
+        return Toolchain(files2, {}, [], second)
+    libc2 = build_libc(second, os.path.join(outdir, "stage2", "libc"), jobs=jobs, cache=cache)
+    programs3 = build_stage(second, libc2, os.path.join(outdir, "stage3"), edits.get(3), jobs, cache)
+    files3 = stage_files(programs3, libc2)
+    differences = [n for n in LAYOUT if _read(files2[n]) != _read(files3[n])]
+    return Toolchain(files2, files3, differences, second)
+
+
+def program_sizes(name, path):
+    """-> "text data bss" of a program, "-" for a library or start file"""
+    return "%6d %6d %6d" % sizes(path) if name not in LIBRARIES else "%6s %6s %6s" % ("-", "-", "-")
+
+
+def toolchain_report(chain):
+    """the summary of a Toolchain: names, sizes, sha256"""
+    lines = ["stage 2 == stage 3: %s" % ("yes" if not chain.differences else "NO, differ: " + " ".join(chain.differences)),
+             "%-15s %6s %6s %6s %8s  sha256" % ("file", "text", "data", "bss", "bytes")]
+    for name, where in LAYOUT.items():
+        path = chain.stage2[name]
+        data = _read(path)
+        lines.append("%-15s %s %8d  %s" % (where, program_sizes(name, path), len(data), _sha(data)))
+    return "\n".join(lines) + "\n"
+
+
+def install(chain, outdir):
+    """stage 2 (equal to stage 3) as a root directory of the guest: LAYOUT, usr/include, tmp"""
+    for name, where in LAYOUT.items():
+        _write_atomic(os.path.join(outdir, where), _read(chain.stage2[name]),
+                      0o644 if name in LIBRARIES else 0o755)
+    for n, data in _tree(chain.tools.include, lambda n: True).items():
+        _write_atomic(os.path.join(outdir, "usr", "include", n), data)
+    for d in ("tmp", os.path.join("usr", "lib")):
+        os.makedirs(os.path.join(outdir, d), exist_ok=True)
+
+
+def toolchain(outdir, jobs=None, cache=DEFAULT_CACHE, edits=None):
+    """build, compare, install and report -> (exit status, summary); nothing is installed when the stages differ.
+    Everything built lies below outdir/build, the summary in outdir/toolchain.txt."""
+    chain = build_toolchain(os.path.join(outdir, "build"), jobs, cache, edits)
+    text = toolchain_report(chain)
+    if not chain.differences:
+        install(chain, outdir)
+    _write_atomic(os.path.join(outdir, "toolchain.txt"), text.encode("ascii"))
+    return (1 if chain.differences else 0), text
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed")
+    p = sub.add_parser("toolchain")
+    p.add_argument("-o", dest="outdir", default=os.path.join(WORK, "toolchain"), help="default: work/toolchain")
+    p.add_argument("-j", type=int, dest="jobs")
+    p.add_argument("--no-cache", action="store_true", help="compile everything, read and write no cache")
     p = sub.add_parser("libc")
     p.add_argument("-j", type=int, dest="jobs")
     for name in TOOLS:
@@ -1210,6 +1395,10 @@ def main(argv=None):
     try:
         if a.cmd == "seed":
             print(Seed().directory())
+        elif a.cmd == "toolchain":
+            status, text = toolchain(os.path.abspath(a.outdir), a.jobs, None if a.no_cache else DEFAULT_CACHE)
+            sys.stdout.write(text)
+            return status
         elif a.cmd == "libc":
             lib = build_libc(jobs=a.jobs)
             print(lib.libc)

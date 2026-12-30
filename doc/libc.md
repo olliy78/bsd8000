@@ -5,7 +5,7 @@
 * `python3 -I tools/tc.py libc [-j N]` builds `work/stage1/libc/{libc.a,crt0.o,mcrt0.o}`; `tc.build_libc()` is the function behind it (`edits`,
   `leave_out`, `cache` for the tests).
 * `tc.Toolset.bsd()`: stage 1 with the headers of this tree that links with this `crt0.o` and `libc.a`; run the program with `m8krun --abi bsd`.
-  `cc` and the tools themselves still use the seed libc.
+  Stage 1 (`cc` and the tools built by the seed) uses the seed libc; stages 2 and 3 use this one (`doc/toolchain.md`).
 * The members are the objects of the `Makefile`s of PL500 (`gen inet net ns stdio stdlib string compat-* net/named`), compiled with `-O -Dz8001`,
   plus those of `z8001/{crt,gen,net,sys,stdio}`; a file in `z8001/<part>` replaces the portable or PDP-11 one of the same name.  Order: `lorder`
   (users before definers) and the `ar ma` moves of PL500's `Makefile` (`findfp`, `exit`, `fakcu`; `pfcom`, `vfscanf`, `fsfloat`, `vfprintf`,
@@ -52,7 +52,6 @@
 
 * `cc -p`: `mcrt0.o` works (`tests/test_libc_objects.py`), but there is no profiled library `libc_p.a` that `cc -p` asks for, `profil` does
   nothing under `m8krun` (no histogram) and `prof` is not built.
-* `cc` and the tools still link the seed libc.
 * `csh` is not built (`doprnt11.s` is PDP-11 assembler; it needs `xstr`).
 * PL500's `sh` loses the status of a child that ends before the parent calls `wait()` while a trapped signal is pending, and then waits for ever
   (`await()` leaves `wait()` by `longjmp`): the same on the PDP-11; not changed.

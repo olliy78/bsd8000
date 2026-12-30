@@ -36,10 +36,10 @@ int	nc, nl, np, nxo, na;
 
 #define	cunlink(s)	if (s) unlink(s)
 
-#ifdef z8001
+#ifdef MUTOS_SEED
 /*
- * The libc of the MUTOS seed tools has no vfork(); the parent only waits for
- * the child, so fork() does (until plan M1.6).
+ * Stage 1: the libc of the MUTOS seed tools has no vfork(); the parent only
+ * waits for the child, so fork() does.
  */
 #define	vfork	fork
 #endif

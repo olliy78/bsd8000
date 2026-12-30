@@ -62,6 +62,23 @@ bool intact(const Path& p) {
     return true;
 }
 
+// special_child() for the BSD calls.  A directory that only leads to a mount point (the /usr of /usr/tmp) must not hide
+// the directory of the same name in the host directory above it: with -r, ROOT/usr/include stays visible beside the
+// private /usr/tmp.  -> false: not a mount and not on the way to one
+static bool child_of_mounts(const fs::Elem& dir, const std::vector<std::string>& at, fs::Elem& e) {
+    if (!fs::special_child(at, e)) return false;
+    if (e.kind == fs::VDIR && dir.kind == fs::HOST) {
+        std::string hp = dir.host + "/" + at.back();
+        struct stat st;
+        if (lstat(hp.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
+            e.kind = fs::HOST;
+            e.host = hp;
+            e.dev = dir.dev;
+        }
+    }
+    return true;
+}
+
 Node resolve_bsd(const std::string& path, const Path& cwd, const Path& root, Lookup how, bool need_access) {
     const bool nofollow = (how & NOFOLLOW) != 0 || (how & REMOVE) != 0;
     const int op = how & 3;
@@ -95,7 +112,7 @@ Node resolve_bsd(const std::string& path, const Path& cwd, const Path& root, Loo
         std::vector<std::string> at = names_of(n.path);
         at.push_back(c);
         Elem e;
-        bool found = special_child(at, e);
+        bool found = child_of_mounts(dir, at, e);
         if (found) {
             if (e.kind != HOST) e.dev = dir.dev;
         } else if (dir.kind == HOST) {
@@ -283,7 +300,7 @@ std::string dir211(const fs::Path& p) {
         std::vector<std::string> child = at;
         child.push_back(x);
         fs::Elem c;
-        if (!fs::special_child(child, c)) continue;
+        if (!child_of_mounts(e, child, c)) continue;
         if (c.kind != fs::HOST) c.dev = e.dev;
         fs::Path q = p;
         q.push_back(c);

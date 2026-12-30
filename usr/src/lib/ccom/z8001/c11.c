@@ -17,12 +17,13 @@ int	yf4;		/* the next branch has no label */
 char	modname[] = "c_";	/* module name in the header of the assembler file */
 
 /*
- * Names are cut here, and only here, to what as and ld take.
+ * Every name of the output goes through here.  c0 gives at most 32
+ * characters, the "_" included, which as and ld keep.
  */
 prname(s)
 char *s;
 {
-	printf("%.8s", s);
+	printf("%s", s);
 }
 
 pname(p, flag)

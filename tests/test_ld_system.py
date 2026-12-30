@@ -14,12 +14,12 @@ pytestmark = pytest.mark.system
 
 
 @pytest.fixture(scope="module")
-def builds(c1tools, newld, tmp_path_factory):
+def builds(seedtools, newld, tmp_path_factory):
     """{name: (program linked by the seed ld, the same objects linked by the new one)}"""
     out = {}
-    for who, tools in (("seed", c1tools), ("new", c1tools.replace(newld=newld))):
+    for who, tools in (("seed", seedtools), ("new", seedtools.replace(newld=newld))):
         d = str(tmp_path_factory.mktemp("link-" + who))
-        made = {"c0": tc.build_c0(c1tools.replace(newld=tools.newld), d), "c1": tc.build_c1(tools, d),
+        made = {"c0": tc.build_c0(seedtools.replace(newld=tools.newld), d), "c1": tc.build_c1(tools, d),
                 "c2": tc.build_c2(tools, d), "cpp": tc.build_cpp(tools, d), "cc": tc.build_cc(tools, d),
                 "ld": tc.build_ld(tools, d)}
         for name, path in made.items():
@@ -44,12 +44,12 @@ def test_the_image_is_that_of_the_seed_ld(builds, name):
 
 
 @pytest.mark.parametrize("separate", [False, True])
-def test_a_small_program(c1tools, newld, tmp_path, separate):
+def test_a_small_program(seedtools, newld, tmp_path, separate):
     (tmp_path / "h.c").write_text('#include <stdio.h>\nint g, a[10] = { 1, 2 }; char *p = "xyz";\n'
                                   'main(){ long l = 100000L; g = 5; printf("%d %ld %d %s\\n", a[1], l / 7, g, p); return 0; }\n')
-    r = tc.compile(str(tmp_path / "h.c"), str(tmp_path), c1tools)
+    r = tc.compile(str(tmp_path / "h.c"), str(tmp_path), seedtools)
     images = []
-    for name, tools in (("s", c1tools), ("n", c1tools.replace(newld=newld))):
+    for name, tools in (("s", seedtools), ("n", seedtools.replace(newld=newld))):
         out = str(tmp_path / name)
         tc.link([r.path], out, tools, separate=separate)
         assert tc.run_guest(out, [], str(tmp_path)) == (0, "2 14285 5 xyz\n")
@@ -74,8 +74,8 @@ def test_passes_work_as_before(c1tools, builds, tmp_path):
     assert len(outputs[0]) > 5000 and outputs[0] == outputs[1]
 
 
-def test_cc_works_as_before(c1tools, builds, tmp_path):
-    tools = c1tools.replace(cpp=builds["cpp"][1], c0=builds["c0"][1], c1=builds["c1"][1], c2=builds["c2"][1])
+def test_cc_works_as_before(seedtools, builds, tmp_path):
+    tools = seedtools.replace(cpp=builds["cpp"][1], c0=builds["c0"][1], c1=builds["c1"][1], c2=builds["c2"][1])
     s = System(tmp_path, tools, builds["cc"][1])
     s.write("h.c", HELLO)
     s.write("g.c", OTHER)
@@ -84,9 +84,9 @@ def test_cc_works_as_before(c1tools, builds, tmp_path):
     assert s.run(program=str(s.root / "w" / "p")) == (0, "v 14286\n")
 
 
-def test_ld_linked_by_itself_is_the_same(c1tools, builds, tmp_path):
+def test_ld_linked_by_itself_is_the_same(seedtools, builds, tmp_path):
     ld1 = builds["ld"][1]
-    ld2 = tc.build_ld(c1tools.replace(newld=ld1), str(tmp_path / "2"), cache=None)
+    ld2 = tc.build_ld(seedtools.replace(newld=ld1), str(tmp_path / "2"), cache=None)
     with open(ld1, "rb") as f, open(ld2, "rb") as g:
         assert f.read() == g.read()
 
@@ -97,7 +97,8 @@ def test_the_converted_libraries_and_new_toolset(c1tools):
 
 
 def test_no_two_names_are_equal_to_as_and_ld(c1tools, tmp_path):
-    """the seed as keeps 8 characters until M1.1b: every tool is linked without two names becoming one"""
+    """the seed as, which assembles the first as and ld, keeps 8 characters: every tool is linked without two names
+    becoming one"""
     for name, modules in [(n, m) for n, (m, _) in tc.TOOLS.items()] + [("nlist", tc.NLIST_MODULES)]:
         results = tc.build_modules(name, modules, c1tools, str(tmp_path), stop="c0")
         assert tc.name_collisions([r.path for r in results]) == [], name

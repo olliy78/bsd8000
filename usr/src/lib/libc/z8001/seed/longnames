@@ -1,0 +1,24 @@
+# Names of the MUTOS seed libc and crt0.o that are longer than 8 characters:
+# the first 8 characters (all the seed symbol holds) and the full name, as in
+# tools/objconv.py -m.  Used when a program is linked with the ld of 2.11BSD.
+# Temporary until the libc of 2.11BSD (plan M1.6).
+__cleanu	__cleanup
+__endope	__endopen
+__findio	__findiop
+__lastbu	__lastbuf
+_clearer	_clearerr
+_endgren	_endgrent
+_endpwen	_endpwent
+_getgren	_getgrent
+_getgrgi	_getgrgid
+_getgrna	_getgrnam
+_getlogi	_getlogin
+_getpwen	_getpwent
+_getpwna	_getpwnam
+_getpwui	_getpwuid
+_localti	_localtime
+_setgren	_setgrent
+_setpwen	_setpwent
+_sys_err	_sys_errlist
+_sys_ner	_sys_nerr
+_timezon	_timezone

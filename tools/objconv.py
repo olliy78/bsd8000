@@ -35,6 +35,15 @@ def check_table(table):
             raise aout.FormatError("table entry %s %s: the old name is the first 8 characters of the full one" % (old, full))
 
 
+def is_new(data):
+    """is the object in the new format already (it has a string table)?  An object without symbols looks the same
+    in both formats and is converted like a seed one."""
+    try:
+        return bool(aout.read(data).strtab)
+    except aout.FormatError:
+        return False
+
+
 def convert_object(data, names=None):
     """the bytes of a seed object or program -> the bytes in the new format"""
     o = aout.read(data, seed=True)
@@ -50,7 +59,8 @@ def convert_archive(data, names=None):
     """a seed archive -> a new one with a table of contents"""
     members = []
     for m in aout.read_archive(data):
-        body = convert_object(m.data, names) if m.data[:1] == b"\xe8" else m.data
+        # an archive of the seed `ar` may hold objects of the new `as`: those are left as they are
+        body = convert_object(m.data, names) if m.data[:1] == b"\xe8" and not is_new(m.data) else m.data
         members.append(aout.Member(m.name, body, m.date, m.uid, m.gid, m.mode))
     return aout.write_archive(members, ranlib=True)
 

@@ -433,7 +433,7 @@ char *val;
 
 	for (p = val, n = 0; *p; p++)
 		n++;
-	if (n > MAXCPS || i==FPR || i==SPR)
+	if (n > MAXOP || i==FPR || i==SPR)
 		return;
 	mclass(val, &v);
 	if (v.mcl==MSTACK || v.mcl==MUNK)
@@ -1022,7 +1022,7 @@ char *ap;
 
 	for (p = ap, n = 0; *p; p++)
 		n++;
-	if (n > MAXCPS) {
+	if (n > MAXOP) {
 		ccloc[0] = 0;
 		return;
 	}

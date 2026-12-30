@@ -550,7 +550,16 @@ struct swtab *afp, *alp;
 			/* lrem(0, swp->swval, tabs) */
 			if ((unsigned)swp->swval%tabs == i) {
 				/* ldiv(0, swp->swval, tabs) */
+#ifdef z8001
+				/*
+				 * The first compiler gets this quotient wrong
+				 * for values of 0100000 and above.
+				 */
+				breq((int)(((long)swp->swval & 0177777L)/tabs),
+				    swp->swlab);
+#else
 				breq((int)((unsigned)swp->swval/tabs), swp->swlab);
+#endif
 			}
 		}
 #ifdef z8001

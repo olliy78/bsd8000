@@ -1,11 +1,13 @@
 """cc of 2.11BSD on the Z8001 (plan M1.0): it runs under m8krun and calls cpp, c0, c1, c2, as and ld by their names.
-The assembler, loader, crt0 and libc are those of the MUTOS seed; libc.a gets the run-time routines of our c1."""
+The assembler and loader are those of BSD 8000 (test_ld_system runs it with the seed pair); crt0 and libc are those of the MUTOS seed, converted,
+and libc.a gets the run-time routines of our c1."""
 import os
 import shutil
 
 import pytest
 
 import cpputil
+import objconv
 import tc
 
 pytestmark = pytest.mark.system
@@ -26,13 +28,18 @@ class System:
 
     def __init__(self, root, tools, program):
         self.root, self.program, self.include = root, program, tools.include
-        for name, source in (("bin/as", tools.as_), ("bin/ld", tools.ld), ("lib/cpp", tools.cpp), ("lib/c0", tools.c0),
+        for name, source in (("bin/as", tools.as_), ("bin/ld", tools.newld if tools.newas else tools.ld), ("lib/cpp", tools.cpp), ("lib/c0", tools.c0),
                              ("lib/c1", tools.c1), ("lib/c2", tools.c2), ("lib/crt0.o", tools.crt0)):
             os.makedirs(root / os.path.dirname(name), exist_ok=True)
             shutil.copy(source, root / name)
             os.chmod(root / name, 0o755)
         helpers, libc = list(members(tc._read(tools.helpers))), list(members(tc._read(tools.libc)))
-        (root / "lib" / "libc.a").write_bytes(tc.archive(helpers + libc))
+        library = tc.archive(helpers + libc)
+        if tools.newas:             # the new ld takes the new format only
+            names = objconv.read_table(tc.LONGNAMES)
+            library = objconv.convert_archive(library, names)
+            (root / "lib" / "crt0.o").write_bytes(objconv.convert(tc._read(tools.crt0), names))
+        (root / "lib" / "libc.a").write_bytes(library)
         os.makedirs(root / "w")
         os.makedirs(root / "new")
 
@@ -73,6 +80,15 @@ def test_compile_link_run(system):
     assert "-V" not in sum((a for _, a in calls(output)), [])
     assert system.run(program=str(system.root / "w" / "p")) == (0, "v 14286\n")
     assert system.files() == ["g.c", "g.o", "h.c", "h.o", "p"]
+
+
+def test_long_names_through_cc_as_and_ld(system):
+    system.write("a.c", "int a_rather_long_name_number_one = 7;\nint a_rather_long_name_number_two = 5;\n")
+    system.write("b.c", 'extern int a_rather_long_name_number_one, a_rather_long_name_number_two;\n#include <stdio.h>\n'
+                        'main(){ printf("%d %d\\n", a_rather_long_name_number_one, a_rather_long_name_number_two); return 0; }\n')
+    status, output = system.run("-o", "p", "a.c", "b.c")
+    assert status == 0, output
+    assert system.run(program=str(system.root / "w" / "p")) == (0, "7 5\n")
 
 
 def test_one_file_leaves_no_object(system):

@@ -46,3 +46,15 @@ def objtools(c1tools, newld, tmp_path_factory):
     out = str(tmp_path_factory.mktemp("objtools"))
     tools = c1tools.replace(newld=newld)
     return {name: tc.build_tool(name, tools, out) for name in tc.TOOLS}
+
+
+@pytest.fixture(scope="session")
+def seedtools(c1tools):
+    """stage 1 with the seed as and the seed ld"""
+    return tc.Toolset.stage1(newld=False)
+
+
+@pytest.fixture(scope="session")
+def newas(c1tools):
+    """the as of BSD 8000 (plan M1.1b), built by the seed as"""
+    return c1tools.as_

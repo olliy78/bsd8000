@@ -161,6 +161,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 ### M7: afterwards
 - Networking over SLIP, without supervisor mode: concept in `doc/net_supervisor.md`; M2.2 keeps the reservations of its section 8.
+- Option: Ethernet card on the Z80 bus (KCNet or NE1000/RTL8019AS), after SLIP: `doc/net_supervisor.md`, section 9.
 - Real hardware, once the board is built: board test, then the regression set.
 - Larger partitions than 8 MB.
 

@@ -159,7 +159,11 @@ In software, register bits 5 and 7 are always written as 0, so that H1 stays pos
 * *No circuit change:* H1 to H5 give the network nothing it lacks.  H2 and H3 cost more than the reserve at 8 MHz.  Each requires a new layout, new Gerber data and a repeat of the 66 timing checks.
 
 **Before ordering:** nothing is mandatory for the network; the extra check E3 (section 7) is done.  The open points of `offen.md` are independent of this.
-**Can wait:** H6, all software questions, overlay segments.
+**Decided by the owner (2026-12-30):** no GAL change; H6 stays on record as an option.  It saves one table word per process switch and does not
+make the calls into the network faster.  Take it up again only if a measurement on the real board shows that the process switch needs it; then
+the SEGSEL equations have to be changed, simulated on the netlist model again (section 7) and the GAL reprogrammed.  The board stays as it is.
+
+**Can wait:** all software questions, overlay segments.
 
 Arguments against this recommendation:
 
@@ -209,6 +213,24 @@ Results (*measured*, `sh doc/experiments/net_gate/build.sh`, then `NETZ=1 EM_NET
 9. All entries of used contexts are set before MAPEN (random contents after power-on), segment 2 invalid while no network is loaded.
 10. 24 physical pages from the `coremap` at start, only if the network is on.
 11. A check of `knetisr` on the way out of traps, and `splnet`/`splimp` in the table of M2.5.
+
+## 9. Option: Ethernet on the Z80 bus
+
+Recorded 2026-12-30 on the owner's wish; not scheduled, after SLIP.  Nothing here touches the EM1024MMU board: the card is on the Z80 bus.
+
+* **Division of the work.**  The Z80 drives the card and exchanges whole Ethernet frames with the U8001 through shared memory.  In the network
+  segment a small driver (`if_*.c`) registers the interface; IP, TCP and sockets stay as they are.  PL500 has drivers for PDP-11 cards only.
+* **Size.**  `netinet/if_ether.c` (ARP) with `NETHER` 1 and `-O`: 2,622 bytes of text, 94 of data and BSS, 910 of common for the ARP table
+  (*measured* 2026-12-30, compiled only).  Text of the network then 57,204 bytes, without assembler parts, the driver and what `NETHER` adds to other files.
+* **Speed.**  `INIR` takes 21 clock cycles per byte: at about 2.5 MHz at most 120 KB/s between card and memory, before any other work (*calculated*).
+
+| Card | For | Against |
+|---|---|---|
+| KCNet (W5100 behind a PIO and an ATmega; `a5120emu/doc/design/50a_kcnet_protokoll.md`) | made for the K1520 bus; the emulator has a model, so the driver can be tested before the hardware is there | access through PIO and ATmega, probably slower; raw frames (W5100 mode MACRAW) to be checked in card and model |
+| NE1000, or a clone with RTL8019AS, on an ISA adapter | plain 8-bit card, whole frames, buffer on the card | adapter needed: 32 I/O addresses in a row, wait and reset signals, interrupt without a Z80 vector (PIO or CTC, or polling); no model in the emulator; many NE2000 do not work in 8-bit slots (*assumed*) |
+
+First steps, if taken up: check MACRAW in the KCNet model and firmware; find 4 or 32 free I/O addresses in the A5120.16; define the frame exchange with
+the Z80 side; then the driver, tested in the emulator (ARP, `ping`, a TCP transfer, frame loss under load).
 
 ## Not determined
 

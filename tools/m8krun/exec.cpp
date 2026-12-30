@@ -190,7 +190,7 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
         if (!(P->sig[s] & 1)) P->sig[s] = 0;
     P->fps = fp::State();
     P->prof.scale = 0;
-    for (int f = 0; f < NOFILE; f++)
+    for (int f = 0; f < FD_MAX; f++)
         if (P->fd[f].h >= 0 && P->fd[f].cloexec) {
             close(P->fd[f].h);
             P->fd[f] = Fd();

@@ -1,0 +1,27 @@
+argc 4
+arg show
+arg two words
+arg 
+env A=1
+env B=
+environ 1
+closed E9
+kept 0
+caught is default 0
+ignored stays 1
+status 0
+missing E2
+not executable E13
+directory E13
+no magic E8
+args efault E14
+argc 5
+arg i
+arg -x
+arg plain
+arg p1
+arg p2
+status 0
+no interpreter E2
+script as interpreter E8
+line too long E8

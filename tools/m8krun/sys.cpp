@@ -644,6 +644,8 @@ void fd_init_std() {
         if (fstat(i, &st)) continue;
         Fd f;
         f.h = fcntl(i, F_DUPFD_CLOEXEC, 100);
+        int fl = fcntl(i, F_GETFL);
+        f.acc = fl < 0 || (fl & O_ACCMODE) == O_RDWR ? 3 : (fl & O_ACCMODE) == O_WRONLY ? 2 : 1;
         if (isatty(i)) f.kind = FD_TTY;
         else if (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode)) f.kind = FD_PIPE;
         else if (S_ISCHR(st.st_mode)) f.kind = st.st_rdev == 0x103 ? FD_NULL : FD_CHAR;

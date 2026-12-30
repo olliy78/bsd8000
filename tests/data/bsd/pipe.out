@@ -1,0 +1,32 @@
+pipe 0
+descriptors 304
+write 5
+fionread 0
+there 5
+read 5
+read of write end E9
+lseek E29
+select 1
+readable 0
+writable 16
+select 1
+readable 8
+select closed E9
+select bad time E22
+fionbio 0
+read empty E35
+getfl 4
+setfl 0
+getfl 0
+ioctl of a pipe E25
+fcntl setfl 0
+full after some 1
+write full E35
+long write 8192
+received 8192
+wrong 0
+end of file 0
+write without reader E32
+signal 13
+ignored E32
+pipe efault E24

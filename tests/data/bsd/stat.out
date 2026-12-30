@@ -1,0 +1,51 @@
+stat 0
+type 32768
+mode 416
+nlink 1
+uid 0
+group of the directory 1
+size 5
+blksize 1024
+blocks 1
+flags 0
+fstat 0
+same file 1
+stat missing E2
+fstat closed E9
+stat efault E14
+stat follows 1
+lstat does not 1
+size of link 1
+lstat missing E2
+chmod 0
+mode 2537
+fchmod 0
+mode 384
+chmod missing E2
+chown 0
+uid 7
+gid 8
+fchown 0
+uid 7
+gid 9
+chown link 0
+uid of link 11
+uid of file 7
+chown missing E2
+chflags 0
+flags 4
+open not appending E1
+truncate append only E1
+unlink append only E1
+open appending 0
+fchflags 0
+open immutable E1
+rename immutable E1
+fchflags 0
+mknod file 0
+mknod again E17
+mode 33188
+fstat pipe 0
+size 3
+stat null 0
+type 8192

@@ -1,0 +1,20 @@
+sync/0 0
+umask/1 2
+access/2 0
+open/3 3
+lseek/4 100000
+lseek/back 99999
+lseek/bad E22
+write 1
+lseek/end 100000
+select/5 0
+pselect/6 0
+sysctl/6 2
+size 2
+ngroups 16
+sysctl/short E22
+ok changed registers 0
+ok r2 1
+error changed registers 0
+error r2 1
+sp 0

@@ -1,0 +1,12 @@
+read restarted 1
+handler ran 1
+read interrupted E4
+handler ran 2
+select E4
+sigsuspend E4
+wait interrupted E4
+wait restarted 1
+status 4
+handler ran 6
+write restarted 1024
+write not restarted E4

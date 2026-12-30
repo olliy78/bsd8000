@@ -1,0 +1,38 @@
+mkdir 0
+mkdir again E17
+mode 16877
+nlink 2
+chdir 0
+chdir missing E2
+block 512
+ . 8 1
+ .. 504 2
+mkdir sub 0
+name of 63 0
+name of 64 E63
+path of 300 E63
+file as directory E20
+block 512
+ . 8 1
+ .. 12 2
+ Alpha 12 5
+ a_name_of_thirty_characters_xx 40 30
+ b_subdirectory 24 14
+ nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn 416 63
+size 512
+parent is directory 1
+open for writing E21
+open creating E21
+fchdir 0
+block 512
+ . 8 1
+ .. 504 2
+back 0
+rmdir not empty E66
+rmdir dot E22
+rmdir file E20
+rmdir missing E2
+unlink directory E1
+rmdir sub 0
+rmdir 0
+gone E2

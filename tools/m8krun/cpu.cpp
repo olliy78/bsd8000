@@ -1,5 +1,5 @@
 // The run loop: Z8000 core of the emulator project, traps and signals as trap.c, sig.c and machdep.c of the kernel.
-#include "m8krun.h"
+#include "bsd.h"
 
 #include <cerrno>
 #include <cstring>
@@ -80,6 +80,10 @@ void block_signals(sigset_t* old) {
 }
 
 void post_signal(int slot, int sig) {
+    if (opt.bsd) {
+        bsd::post(slot, sig);
+        return;
+    }
     ProcEnt& e = shm->proc[slot];
     if (sig <= 0 || sig >= NSIG7) return;
     e.pending.fetch_or(1u << (sig - 1));
@@ -108,6 +112,7 @@ bool signal_pending() {
 
 void guest_exit(uint16_t status) {
     close_all();
+    if (opt.bsd) bsd::exiting();
     ProcEnt& me = P->me();
     {
         Lock l;
@@ -119,6 +124,7 @@ void guest_exit(uint16_t status) {
         for (auto& e : shm->proc)
             if (e.used && e.ppid == me.pid) e.ppid = 1;
     }
+    if (opt.bsd) bsd::exited();
     _exit(status >> 8);
 }
 
@@ -167,6 +173,10 @@ void sigret() {
 
 // psig()
 void handle_signals() {
+    if (opt.bsd) {
+        bsd::deliver();
+        return;
+    }
     ProcEnt& me = P->me();
     while (signal_pending()) {
         if (me.traced) ptrace_stop();
@@ -193,6 +203,7 @@ void handle_signals() {
 static void tick() {
     P->budget = TICK_INSNS;
     P->utime++;
+    if (opt.bsd) bsd::tick();
     if (P->prof.scale) {                                    // addupc()
         uint16_t off = uint16_t((P->cpu.pc - P->prof.off) & 0xFFFF) >> 1;
         int32_t prod = int32_t(int16_t(off)) * int32_t(int16_t(P->prof.scale >> 1));
@@ -302,7 +313,8 @@ void run() {
             unsigned n = pg.p[o + 1];
             P->ident = uint16_t(0x7F00 | n);
             c.pc = uint16_t(c.pc + 2);
-            syscall_entry(n);
+            if (opt.bsd) bsd::syscall(n);
+            else syscall_entry(n);
             check_warn();
             attention = 0;
             handle_signals();

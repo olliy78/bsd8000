@@ -1,0 +1,12 @@
+result from the context 42
+mask from the context 1
+system mode E22
+interrupts E22
+segmented E22
+reserved E22
+extended mode E22
+low bits E22
+efault E14
+odd E14
+never there 0
+still alive 1

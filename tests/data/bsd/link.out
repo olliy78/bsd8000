@@ -1,0 +1,38 @@
+link 0
+nlink 2
+link exists E17
+link missing E2
+unlink 0
+unlink again E2
+nlink 1
+symlink 0
+symlink exists E17
+readlink 1
+target a
+readlink short 0
+readlink file E22
+size through link 3
+absolute 3
+relative 3
+loop E62
+dangling E2
+create exclusive E17
+lstat dangling 0
+through directory link 0
+there 0
+rename 0
+old name E2
+new name 0
+rename onto 0
+size 3
+rename missing E2
+rename into itself E22
+rename file onto dir E66
+rename dir onto file E21
+rename dot E22
+rename link 0
+still a link 1
+rename dir 0
+in it 0
+rename onto full dir E66
+empty again 0

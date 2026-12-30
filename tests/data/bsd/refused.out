@@ -1,0 +1,27 @@
+mount E1
+umount E1
+reboot E1
+settimeofday E1
+adjtime E1
+ptrace E22
+socket E43
+socketpair E43
+setquota E22
+mknod device E1
+mknod block E1
+stat after mknod E2
+sti E19
+chmod set-id 0
+mode 3565
+chown 0
+unlink directory E1
+nosys 0
+SIGSYS 1
+rename across mounts E18
+link across mounts E18
+rename a mount E16
+rmdir a mount E16
+unlink a mount E1
+setuid 0
+create 3
+owner 77

@@ -1,0 +1,25 @@
+getpgrp 0
+getpgrp missing E3
+same group 1
+setpgrp 0
+setpgrp 0
+setpgrp missing E3
+group of a 1
+group of b 1
+killpg bad E22
+killpg nobody E3
+killpg 0
+stopped 1
+status 4479
+stopped 1
+status 4479
+reported once 0
+SIGCHLD came 1
+continue 0
+ends 1
+status 512
+ends 1
+status 512
+group is gone E3
+tstp 4735
+killed 9

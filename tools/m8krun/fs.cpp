@@ -60,12 +60,6 @@ void add_mount(const std::string& guest, const std::string& host) {
     mounts.push_back(m);
 }
 
-std::vector<std::string> names_of(const Path& p) {
-    std::vector<std::string> v;
-    for (size_t i = 1; i < p.size(); i++) v.push_back(p[i].name);
-    return v;
-}
-
 const Mount* mount_at(const std::vector<std::string>& at) {
     for (auto m = mounts.rbegin(); m != mounts.rend(); ++m)
         if (m->at == at) return &*m;
@@ -166,6 +160,38 @@ bool may(const Path& p, unsigned bit) {     // access() of the kernel for a user
 
 }  // namespace
 
+std::vector<std::string> names_of(const Path& p) {
+    std::vector<std::string> v;
+    for (size_t i = 1; i < p.size(); i++) v.push_back(p[i].name);
+    return v;
+}
+
+bool special_child(const std::vector<std::string>& at, Elem& e) {
+    const std::string& c = at.back();
+    if (const Mount* m = mount_at(at)) {
+        e = mount_elem(c, *m);
+    } else if (at.size() == 2 && at[0] == "dev" && (c == DEVICES[0] || c == DEVICES[1] || c == DEVICES[2])) {
+        e.name = c;
+        e.kind = DEV;
+    } else if (is_mount_prefix(at) || (at.size() == 1 && c == "dev")) {
+        e.name = c;
+        e.kind = VDIR;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+std::vector<std::string> extra_names(const std::vector<std::string>& at) {
+    std::set<std::string> extra;
+    for (auto& m : mounts)
+        if (m.at.size() > at.size() && std::equal(at.begin(), at.end(), m.at.begin())) extra.insert(m.at[at.size()]);
+    if (at.empty()) extra.insert("dev");
+    if (at.size() == 1 && at[0] == "dev")
+        for (auto d : DEVICES) extra.insert(d);
+    return {extra.begin(), extra.end()};
+}
+
 std::string Node::host_new() const { return path.back().host + "/" + name; }
 
 InoEnt* ino_ent(uint64_t dev, uint64_t ino) {
@@ -241,12 +267,14 @@ bool is_dir(const Path& p) {
     if (e.kind == VDIR) return true;
     if (e.kind != HOST) return false;
     struct stat st;
-    return stat(e.host.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    // 2.11BSD: e.host never names a link to be followed; MUTOS: as before
+    return (opt.bsd ? lstat(e.host.c_str(), &st) : stat(e.host.c_str(), &st)) == 0 && S_ISDIR(st.st_mode);
 }
 
 bool is_mount_point(const Path& p) { return p.size() == 1 || mount_at(names_of(p)) != nullptr; }
 
 Node resolve(const std::string& path, const Path& cwd, const Path& root, Lookup how, bool need_access) {
+    if (opt.bsd) return resolve_bsd(path, cwd, root, how, need_access);
     Node n;
     n.path = (!path.empty() && path[0] == '/') ? root : cwd;
     std::vector<std::string> comps;

@@ -2,7 +2,6 @@
 same expected output (tests/test_bsd_files.py, tests/test_bsd_proc.py).  Added to the libc: what the programs need of the
 stubs that no libc has (nosys8, regchk, the overlay switch _ovsw)."""
 import os
-import subprocess
 
 import pytest
 
@@ -83,7 +82,7 @@ test_program = pytest.mark.parametrize(
 
 
 def test_counter_stub(tmp_path):
-    """a libc whose pipe stores only the first descriptor"""
-    bad = Builder(tmp_path / "b", edits={"z8001/sys/pipe.s": [("ld\t%2(r1),r3", "ld\t%2(r1),r2")]})
-    with pytest.raises((AssertionError, subprocess.TimeoutExpired)):
+    """a libc whose pipe returns a descriptor instead of 0"""
+    bad = Builder(tmp_path / "b", edits={"z8001/sys/pipe.s": [("\txor\tr2,r2\n", "")]})
+    with pytest.raises(AssertionError):
         bsdprog.check(bad.program, tmp_path, "pipe", timeout=20)

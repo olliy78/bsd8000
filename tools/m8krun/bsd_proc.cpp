@@ -13,8 +13,9 @@ namespace bsd {
 namespace {
 
 // vfork: the child borrows the data space.  Here it has a copy, which goes back to the waiting parent at exec or exit.
+// The mapped overlay is not part of it: it belongs to the u area, of which the child has its own.
 struct Lent {
-    uint32_t udsize, dsize, ssize, curov;
+    uint32_t udsize, dsize, ssize;
 };
 
 bool write_all(int h, const void* p, size_t n) {
@@ -43,7 +44,7 @@ bool read_all(int h, void* p, size_t n) {
 
 void hand_back(const Image& im) {
     if (L.vfork_fd < 0) return;
-    Lent l = {im.udsize, im.dsize, im.ssize, im.curov};
+    Lent l = {im.udsize, im.dsize, im.ssize};
     if (write_all(L.vfork_fd, &l, sizeof l)) write_all(L.vfork_fd, im.data.data(), im.data.size());
     close(L.vfork_fd);
     L.vfork_fd = -1;
@@ -56,7 +57,6 @@ void take_back(int h) {
         P->img.udsize = l.udsize;
         P->img.dsize = l.dsize;
         P->img.ssize = l.ssize;
-        P->img.curov = l.curov;
         memcpy(P->img.data.data(), data, sizeof data);
         image_map(P->img, opt.em256);
     }

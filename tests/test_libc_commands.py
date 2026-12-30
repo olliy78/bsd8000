@@ -2,7 +2,6 @@
 m8krun --abi bsd: typical calls with their output, and shell scripts with pipes, redirection, background processes and
 loops."""
 import os
-import subprocess
 
 import pytest
 
@@ -196,11 +195,11 @@ def test_interactive_shell(cmds, tmp_path):
 # ---- counter-check
 
 def test_counter_pipe(tmp_path):
-    """a libc whose pipe() gives the reading end twice: no pipeline of the shell works"""
+    """a libc whose pipe() gives the writing end twice: no pipeline of the shell works"""
     bad = libccmd.Commands(tmp_path, libcutil.Libc(tmp_path, edits={
-        "z8001/sys/pipe.s": [("ld\t%2(r1),r3", "ld\t%2(r1),r2")]}))
-    with pytest.raises((AssertionError, subprocess.TimeoutExpired)):
-        test_shell(bad, tmp_path_work(tmp_path), timeout=30)
+        "z8001/sys/pipe.s": [("ld\t@r1,r2", "ld\t@r1,r3")]}))
+    with pytest.raises(AssertionError):
+        test_shell(bad, tmp_path_work(tmp_path))
 
 
 def tmp_path_work(tmp_path):

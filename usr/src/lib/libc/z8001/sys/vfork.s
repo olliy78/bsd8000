@@ -1,5 +1,5 @@
 ! pid = vfork(): the child runs on the stack of the parent, so the return address stays in r1.  The position of the !
-! overlay side table is that of the parent again when it goes on (the child may have called thunks). !
+! overlay side table stays in r6: the child may call thunks, and may vfork itself. !
 vfork_ module
 $NONSEGMENTED
 constant
@@ -19,18 +19,16 @@ constant
 X	x_error	PR
 X	__ovfix	PR
 X	ovtop	W
-X	savtop	W
 G	_vfork	PR
 E
 _vfork:
 	pop	r1,@r15
-	ld	r2,ovtop
-	ld	savtop,r2
+	ld	r6,ovtop
 	sc	#%42
 	jr	l_child
 	jr	c,l_fail
 	ld	r3,r2
-	ld	r2,savtop
+	ld	r2,r6
 	call	__ovfix
 	ld	r2,r3
 	jp	@r1

@@ -42,7 +42,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 ### 3.3 What the hardware gives and lacks
 - 4 KB pages, separate I and D tables, valid and write protection per page, supervisor accesses mapped too, up to 4 MB.
 - No supervisor mode: 2.11BSD networking runs there on the PDP-11 and needs another layout here.
-- No instruction restart: an access to an invalid page cannot be repeated. The warning zone of the mapper replaces this for stack growth.
+- No instruction restart: an access to an invalid page cannot be repeated. The warning zone of the mapper replaces this for stack growth. `c1` touches frames over 4 KB page by page, so that none jumps over the zone.
 - The board exists only in the emulator and in simulation. All results are emulator results until it is built.
 
 ## 4. Key design decisions
@@ -96,7 +96,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 | M1.3 | Kernel link in `ld`: base and overlays, map file, a check for calls that would leave an overlay from interrupt level. | overlay map, forbidden calls, overflow of base, overlay and data | overlaid program under `m8krun` | done 2026-12-30: `doc/object_format.md`; `tools/ovcheck.py` for the map and the forbidden calls |
 | M1.4 | One command builds the tool chain; output identical on repeated builds. | - | two builds in different directories are identical | open |
 | M1.5 | `m8krun` with the system calls of 2.11BSD as a second interface beside that of MUTOS (`--abi bsd`): numbers, argument passing and error return of the port, long names, variable directory entries, `stat` of PL500, `sigaction` signals, `select`, `vfork`, `wait4`, sessions of a terminal as far as `csh` needs them. The part of M2.4 that fixes the system call interface is decided first. Added on 2026-12-29. | every number of `init_sysent.c` is implemented or listed with the error it returns (script); structure layouts against the PL500 headers as compiled by our compiler | one program per call with one error case; the same programs are run on the kernel in M4 and must print the same | done 2026-12-30: `doc/syscall.md` sections 7 and 8, `doc/m8krun.md`; `ptrace` with M2.4, sockets with M7 |
-| M1.6 | libc of PL500 for the Z8001, brought forward from M4.1: call stubs, `crt0`, `setjmp`, signal trampoline, C versions of the PDP-11 assembler routines | string and conversion routines against the host | `make`, `sh` and some commands under `m8krun --abi bsd` | open |
+| M1.6 | libc of PL500 for the Z8001, brought forward from M4.1: call stubs, `crt0`, `setjmp`, signal trampoline, C versions of the PDP-11 assembler routines | string and conversion routines against the host | `make`, `sh` and some commands under `m8krun --abi bsd` | done 2026-12-30: `doc/libc.md`; `cc` and the tools still link the seed libc; `libc_p`, `prof` and `csh` open |
 
 - **Proof:** `ccom/TEST`, a random expression test against the host compiler, and round trips through `as` and `ld`.
 

@@ -134,6 +134,7 @@ The programs of `tests/data/bsd/` print the same on the kernel, except `confine.
 **Processes and signals.**
 
 * `vfork` is a `fork`: the child has a copy of the data space, which goes back to the waiting parent when the child calls `execve` or ends.
+  The mapped overlay belongs to the process, not to the data space: the parent keeps its own.
   Descriptors, signal actions and ids are those of a `fork`.
 * `execve` of the `0407` segmented format of MUTOS (`E707`) gives `ENOEXEC`.
 * A core file is `<name>.core` with 1024 zero bytes (the u area is not laid out yet), data and stack.

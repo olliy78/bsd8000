@@ -19,7 +19,14 @@
 #define		relstak()	(staktop-stakbot)
 #define		absstak(x)	(stakbot+Rcheat(x))
 #define		setstak(x)	(staktop=absstak(x))
+#ifdef z8001
+/* `chkstak' gets the memory for the next three characters at p (stak.c, needbrk) */
+#define		chkstak(p)	((p)+2<brkend ? 0 : needbrk((p)+2))
+#define		pushstak(c)	(chkstak(staktop), *staktop++=(c))
+#else
+#define		chkstak(p)
 #define		pushstak(c)	(*staktop++=(c))
+#endif
 #define		zerostak()	(*staktop=0)
 
 /* Used to address an item left on the top of

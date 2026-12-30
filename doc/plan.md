@@ -132,7 +132,7 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 | M4.2 | Process life cycle: `fork`, `vfork`, `exec` with all four formats, `exit`, `wait4`, `sbrk`, stack growth. | - | `fork`, `vfork`, `exec`, `wait4` in loops; memory balance returns to its start value | open |
 | M4.3 | Swapping, shared text, full memory and full swap without `panic`. | swap map arithmetic | load beyond memory and beyond swap, no `panic` | open |
 | M4.4 | Signals with masks and signal stack, pipes, `select`, `ptrace`. | - | signal masks, signal in an overlay, pipes, `select`, `ptrace` | open |
-| M4.5 | `sh` and about 40 basic commands. | host runs of the commands under `m8krun` | scripted shell session | open |
+| M4.5 | `sh` and about 40 basic commands. | host runs of the commands under `m8krun` | scripted shell session | host part done 2026-12-31: `./mk commands`, `doc/commands.md` (`sh` and 55 programs under `m8krun`); open: the session on the kernel and the list "to be repeated on the kernel" |
 | M4.6 | DiskTool support for the file system, in a5120emu. | DiskTool against the tool of M3.1, both directions | image written by the guest | open |
 
 - **Proof:** scripted shell session, process and memory balance after load, `icheck`/`fsck` clean after every run.

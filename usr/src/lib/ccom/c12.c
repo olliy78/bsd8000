@@ -10,6 +10,9 @@ static	char	sccsid[] = "@(#)c12.c	2.1 (2.11BSD) 2025/12/25";
 #include <sys/param.h>		/* for MAX */
 
 static char *divcheck = "Divide Check";
+#ifdef z8001
+static int unsfold;		/* lconst() works on unsigned long */
+#endif
 
 union tree *
 optim(tree)
@@ -145,12 +148,13 @@ register union tree *tree;
 	tree->t.tr2 = optim(tree->t.tr2);
 	if (tree->t.type == LONG || tree->t.type==UNLONG) {
 #ifdef z8001
-		/* lconst() is signed: an unsigned long / % >> is computed at run time */
-		if (tree->t.type==UNLONG && (op==DIVIDE || op==MOD || op==RSHIFT))
-			t = TNULL;
-		else
+		/* / % >> depend on the sign: tell lconst() */
+		unsfold = tree->t.type==UNLONG;
 #endif
 		t = lconst(tree->t.op, tree->t.tr1, tree->t.tr2);
+#ifdef z8001
+		unsfold = 0;
+#endif
 		if (t)
 			return(t);
 	}
@@ -1086,6 +1090,32 @@ register int *vp, v;
 	error("C error: Xconst");
 }
 
+#ifdef z8001
+/*
+ * Unsigned division in signed arithmetic: the compiler that builds c1 first has no unsigned long.
+ */
+static long
+udivmod(l, d, mod)
+long l, d;
+{
+	long q, rem, sign;
+	register i, carry;
+
+	q = 0;
+	rem = 0;
+	sign = 1L<<31;
+	for (i = 31; i >= 0; i--) {
+		carry = rem < 0;
+		rem = (rem<<1) | ((l>>i) & 1);
+		if (carry || (rem^sign) >= (d^sign)) {
+			rem -= d;
+			q |= 1L<<i;
+		}
+	}
+	return(mod? rem: q);
+}
+#endif
+
 union tree *
 lconst(op, lp, rp)
 register union tree *lp, *rp;
@@ -1129,6 +1159,10 @@ register union tree *lp, *rp;
 	case LDIV:
 		if (r==0)
 			error(divcheck);
+#ifdef z8001
+		else if (unsfold)
+			l = udivmod(l, r, 0);
+#endif
 		else
 			l /= r;
 		break;
@@ -1137,6 +1171,10 @@ register union tree *lp, *rp;
 	case LMOD:
 		if (r==0)
 			error(divcheck);
+#ifdef z8001
+		else if (unsfold)
+			l = udivmod(l, r, 1);
+#endif
 		else
 			l %= r;
 		break;
@@ -1162,6 +1200,15 @@ register union tree *lp, *rp;
 		break;
 
 	case RSHIFT:
+#ifdef z8001
+		if (unsfold) {
+			if (r < 0 || r > 31)
+				return(0);
+			if (r > 0)		/* logical: the sign bit moves down once */
+				l = ((l>>1) & ~(1L<<31)) >> (r-1);
+			break;
+		}
+#endif
 		l >>= r;
 		break;
 

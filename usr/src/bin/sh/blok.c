@@ -64,10 +64,17 @@ VOID	addblok(reqd)
 	FI
 	reqd += brkincr; reqd &= ~(brkincr-1);
 	blokp=bloktop;
+#ifdef z8001
+	needbrk(STK(Rcheat(bloktop)+reqd));
+#endif
 	bloktop=bloktop->word=BLK(Rcheat(bloktop)+reqd);
 	bloktop->word=BLK(ADR(end)+1);
 	BEGIN
 	   REG STKPTR stakadr=STK(bloktop+2);
+#ifdef z8001
+	   /* the stack moves up: the memory there must exist before it is written */
+	   needbrk(stakadr+(staktop-stakbot));
+#endif
 	   staktop=movstr(stakbot,stakadr);
 	   stakbas=stakbot=stakadr;
 	END

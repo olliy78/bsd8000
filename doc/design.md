@@ -72,6 +72,20 @@ Data space of the kernel segments (`design/memory.json`):
 * **Copying:** pages through segments 3 and 4 with `ldir`; user data by segmented access to segment 1.  A bad address ends at `nofault`, which stands in the u page.
 * **Segment 2** belongs to the network and stays invalid without it.  Context 0 only.  All 512 entries are written before MAPEN, as memory and table are random after power-on.
 
+### Start (added for M3.3)
+
+`M8KBOOT` loads one file of at most 60,288 bytes to physical address 0 (*doc*, `cpa.md` of MUTOS-plus); the kernel has about 122 KB.  So it loads a
+boot program, as on the PDP-11, and the U880 side stays unchanged.  The boot program (`sys/z8001stand`, parallel to `sys/pdpstand`):
+
+1. moves itself above the data of the kernel (B000 to EB7F), checks that a mapper is there, and stops with a message otherwise;
+2. gets the kernel: base and overlays to physical 10000 on, each at a page boundary; the data to a staging place behind them.
+   In M3.3 the test puts them there, from M3.5 on they are read from `/unix` of the root file system;
+3. moves the data to 0000, clears BSS, writes all 512 mapper entries of context 0, switches MAPEN and PROTEN on and jumps to `start` in segment 0;
+4. passes the first free physical page, the number of pages of memory and the boot device in registers.  `start` relies on nothing else.
+
+*Measured* (M3.3): boot program and `start` have to execute `MSET`; the U880 gets the bus for a mailbox access only while MO is active
+(`mailbox.md`).
+
 ## 5. u area and stack (M2.3)
 
 | Address | Contents |

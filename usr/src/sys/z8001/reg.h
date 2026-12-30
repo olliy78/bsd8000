@@ -24,3 +24,12 @@
 #define	PCSEG	18
 #define	PC	19
 #define	NREGS	20		/* words of the frame */
+
+/* why the common entry of mch_trap.s was taken: second argument of trapc() (z8001/trap.c) */
+#define	K_EPU	0		/* extended instruction */
+#define	K_PRIV	1		/* privileged or illegal instruction */
+#define	K_SC	2		/* system call */
+#define	K_SEGT	3		/* segment trap */
+#define	K_NMI	4
+#define	K_NVI	5
+#define	K_VI	6		/* vectored interrupt of the U880 */

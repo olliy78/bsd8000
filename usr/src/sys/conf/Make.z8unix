@@ -20,7 +20,7 @@ SUB=	sys z8001
 # last.  csv, cret, kov, setjmp and longjmp must be in the base.
 #
 CONF=	scb.o \
-	mch_csv.o mch_vars.o mch_xxx.o mch_cstr.o conf.o ioconf.o stubs.o \
+	mch_csv.o mch_start.o mch_trap.o mch_vars.o mch_xxx.o mch_cstr.o conf.o ioconf.o stubs.o \
 	clock.o cons.o kern_pdp.o trap.o \
 	cdiv.o ldiv.o udiv.o uldiv.o bcmp.o bcopy.o bzero.o \
 	ffs.o insque.o remque.o strlen.o
@@ -36,10 +36,14 @@ OV2=	kern_descrip.o kern_sysctl.o kern_time.o kern_xxx.o sys_generic.o sys_pipe.
 OV3=	kern_prot.o ufs_alloc.o ufs_bmap.o ufs_inode.o ufs_mount.o ufs_namei.o ufs_subr.o \
 	ufs_syscalls.o ufs_syscalls2.o vfs_vnops.o
 
-KERNOBJ=${CONF} ${BASE} ${OV1} ${OV2} ${OV3} vers.o param.o
+# machine dependent modules that stand in an overlay; Make.z8001 compiles them
+MOV1=	machdep.o
+MOV2=	machdep2.o
+
+KERNOBJ=${CONF} ${BASE} ${OV1} ${MOV1} ${OV2} ${MOV2} ${OV3} vers.o param.o
 
 # param.o must be last!
-LD_KOBJ=${CONF} ${BASE} -Z ${OV1} -Z ${OV2} -Z ${OV3} -Y vers.o param.o
+LD_KOBJ=${CONF} ${BASE} -Z ${OV1} ${MOV1} -Z ${OV2} ${MOV2} -Z ${OV3} -Y vers.o param.o
 
 all: unix
 

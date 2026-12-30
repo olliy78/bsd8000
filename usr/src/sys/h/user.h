@@ -144,6 +144,8 @@ struct user {
 #ifdef z8001
 	int	u_kovsp;		/* return stack of the kernel overlays: one past
 					 * the newest entry (z8001/mch_csv.s) */
+	caddr_t	u_nofault;		/* where a segment trap of the system goes
+					 * when it is expected (z8001/trap.c) */
 #endif
 	short	u_stack[1];		/* kernel stack per user
 					 * extends from u + USIZE*64

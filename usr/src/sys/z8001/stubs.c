@@ -9,49 +9,7 @@
 #include "../machine/seg.h"
 
 
-/* M3.3 */
-clkstart() { panic("clkstart"); }
-cnopen() { panic("cnopen"); }
-cnclose() { panic("cnclose"); }
-cnrint() { panic("cnrint"); }
-cnxint() { panic("cnxint"); }
-cnstart() { panic("cnstart"); }
-cnputc() { panic("cnputc"); }
-cpu_sysctl() { panic("cpu_sysctl"); }
-boot() { panic("boot"); }
-setregs() { panic("setregs"); }
-sendsig() { panic("sendsig"); }
-sigreturn() { panic("sigreturn"); }
-trap() { panic("trap"); }
-syscall() { panic("syscall"); }
-saveregs() { panic("saveregs"); }
-savestate() { panic("savestate"); }
-fptrap() { panic("fptrap"); }
-start() { panic("start"); }
-call() { panic("call"); }
-emt() { panic("emt"); }
-halt() { panic("halt"); }
-delay() { panic("delay"); }
-noop() { panic("noop"); }
-idle() { panic("idle"); }
-addupc() { panic("addupc"); }
-savfp() { panic("savfp"); }
-restfp() { panic("restfp"); }
-stst() { panic("stst"); }
-toyclk() { panic("toyclk"); }
-_spl0() { panic("_spl0"); }
-_splnet() { panic("_splnet"); }
-_splsoftclock() { panic("_splsoftclock"); }
-_splhigh() { panic("_splhigh"); }
-spl0() { panic("spl0"); }
-splbio() { panic("splbio"); }
-splclock() { panic("splclock"); }
-splhigh() { panic("splhigh"); }
-spltty() { panic("spltty"); }
-splx() { panic("splx"); }
-
 /* M3.4 */
-startup() { panic("startup"); }
 mmrw() { panic("mmrw"); }
 getmemc() { panic("getmemc"); }
 putmemc() { panic("putmemc"); }
@@ -103,11 +61,5 @@ dumpsys() { panic("dumpsys"); }
 dumpcore() { panic("dump"); }
 
 /* data */
-caddr_t	bootcsr;
-dev_t	bootdev;
-int	cputype = 8001;
 size_t	physmem;
-int	sep_id = 1;		/* separate I and D: always */
 segm	seg5;
-int	icode[1];		/* the program of process 1 */
-int	szicode = sizeof(icode);

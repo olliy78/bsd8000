@@ -144,8 +144,20 @@ static char *sccsid = "@(#)ld.c	4.7 (2.11BSD) 2026/9/21";
 #define RELFLG	01
 
 #ifdef z8001
-/* text is rounded to a mapper page for read-only text, else to a word */
-#define	TPAD	(iflag ? 01 : 07777)
+/* text is rounded to a mapper page for read-only text and overlays, else to a word */
+#define	TPAD	(numov ? 07777 : (iflag ? 01 : 07777))
+#define	OVPAD	07777		/* overlays are whole pages */
+/*
+ * A thunk is made only for the functions of overlays that are called from
+ * outside their overlay or whose address is taken; the static ones have no
+ * symbol, so a thunk is known by its overlay and the offset in it.
+ */
+#define	NTHUNK	1000		/* thunks in the base */
+#define	NFENT	400		/* function entries in one overlay object */
+#define	CALLADR	0x5F00		/* call addr */
+#define	JPADR	0x5E00		/* jp cc,addr, cc in the low 4 bits */
+#define	PUSHIM	0x0DF9		/* push @r15,#n */
+#define	JPUNC	0x5E08		/* jp addr */
 #else
 #define	TPAD	077
 #endif
@@ -295,6 +307,21 @@ struct	xsymbol ovhndlr =
 	{ "ovhndlr1", N_EXT+N_UNDF, 0, 0 };
 #define HNDLR_NUM 7		/* position of ov number in ovhndlr.n_name[] */
 u_int	ovbase;			/* The base address of the overlays */
+
+#ifdef z8001
+struct	thunk	{
+	u_int	th_off;			/* the function, offset in its overlay */
+	int	th_ovly;
+	} thunks[NTHUNK];
+int	nthunk;
+u_int	thbase;			/* address of the first thunk */
+u_int	fent[NFENT];		/* function entries of the object being read */
+int	nfent;
+char	funcname[NNAMESIZE];	/* the last function of the object being read */
+u_int	funcval;		/* and its address */
+int	scanning;		/* the pass that only looks for thunks */
+int	intext;			/* load2td is on the text, not the data */
+#endif
 
 #define	NDIRS	25
 #define NDEFDIRS 3		/* number of default directories in dirs[] */
@@ -469,8 +496,10 @@ char **argv;
 			continue;
 		case 'Z':
 #ifdef z8001
-			/* until plan M1.3: no file rather than a wrong one */
-			error(1, "-Z: overlays are not supported for the z8001 yet");
+			/* one group of -Z, closed by one -Y: else the numbers of
+			 * the two passes differ */
+			if (!inov && numov)
+				error(1, "-Z: after -Y");
 #endif
 			if (!inov) {
 				tsizwas = tsize;
@@ -508,6 +537,10 @@ char **argv;
 next:
 		;
 	}
+#ifdef z8001
+	if (inov)
+		error(1, "-Z: -Y is missing");
+#endif
 	endload(argc, argv);
 	exit(0);
 }
@@ -525,6 +558,11 @@ delexit()
 	exit(delarg);
 	}
 
+#ifdef z8001
+int	gargc;
+char	**gargv;
+#endif
+
 endload(argc, argv)
 	int argc;
 	char **argv;
@@ -536,6 +574,10 @@ endload(argc, argv)
 	if (numov)
 		rflag = 0;
 	filname = 0;
+#ifdef z8001
+	gargc = argc;
+	gargv = argv;
+#endif
 	middle();
 	setupout();
 	p = argv+1;
@@ -574,6 +616,10 @@ endload(argc, argv)
 		case 'Y':
 			roundov();
 			inov = 0;
+#ifdef z8001
+			/* what follows is in the base */
+			curov = 0;
+#endif
 			if (trace)
 				printf("end overlay generation\n");
 			torigin = torgwas;
@@ -1060,6 +1106,28 @@ middle()
 			}
 		}
 	}
+#ifdef z8001
+	if (numov) {
+		ovroot();
+		ovscan(gargc, gargv);
+		/* the thunks follow the base text, in the order found */
+		thbase = tsize;
+		tsize = add(tsize, nthunk * THUNKSIZ, "text");
+		for (i=0, vsym=sym2va(0); i < symindex; i++, vsym=sym2va(i)) {
+			seg = vmmapseg(&Vspace, VSEG(vsym));
+			sp = (SYMBOL *)(seg->s_cinfo + VOFF(vsym));
+			if (sp->n_ovly && sp->n_type == N_EXT+N_TEXT) {
+				register int k;
+
+				k = findthunk(sp->n_ovly, sp->n_value);
+				sp->sovalue = sp->n_value;
+				if (k >= 0)
+					sp->n_value = thbase + k * THUNKSIZ;
+				VMMODIFY(seg);
+			}
+		}
+	}
+#else
 	if (numov) {
 		for (i=0, vsym=sym2va(0); i < symindex; i++, vsym=sym2va(i)) {
 			seg = vmmapseg(&Vspace, VSEG(vsym));
@@ -1080,6 +1148,7 @@ middle()
 			}
 		}
 	}
+#endif
 	/*
 	 * Now set symbols to their final value
 	 */
@@ -1096,6 +1165,11 @@ middle()
 			seg = vmmapseg(&Vspace, VSEG(vsym));
 			sp = (SYMBOL *)(seg->s_cinfo + VOFF(vsym));
 			if (sp->n_ovly && sp->n_type == N_EXT+N_TEXT) {
+#ifdef z8001
+				/* without a thunk the value is the function */
+				if (findthunk(sp->n_ovly, sp->sovalue) < 0)
+					sp->n_value = sp->sovalue + ovbase;
+#endif
 				sp->sovalue += ovbase;
 				VMMODIFY(seg);
 				if (trace)
@@ -1105,12 +1179,23 @@ middle()
 			}
 		}
 		for (i = 0; i < NOVL; i++) {
+#ifdef z8001
+			if (filhdr.o.ov_siz[i] > (u_int)0xF000)
+				error(1, "text overflow: overlay");
+			filhdr.o.ov_siz[i] = (filhdr.o.ov_siz[i] + OVPAD) &~ OVPAD;
+#else
 			filhdr.o.ov_siz[i] = (filhdr.o.ov_siz[i] + 077) &~ 077;
+#endif
 			if (filhdr.o.ov_siz[i] > filhdr.o.max_ovl)
 				filhdr.o.max_ovl = filhdr.o.ov_siz[i];
 		}
 		if (trace)
 			printf("max overlay size is %u\n", filhdr.o.max_ovl);
+#ifdef z8001
+		/* max_ovl is an int in the header */
+		if ((long)ovbase + (u_int)filhdr.o.max_ovl > 65536L)
+			error(1, "text overflow: base and overlay");
+#endif
 		ttsize = (u_int)rnd8k(ovbase + filhdr.o.max_ovl);
 		if (trace)
 			printf("overlays end before %u.\n", ttsize);
@@ -1171,6 +1256,142 @@ middle()
 	nsym = ssize / (sizeof cursym);
 }
 
+#ifdef z8001
+/*
+ * The functions that must be in the base: they take the return address, or
+ * switch the overlay.
+ */
+ovroot()
+{
+	static char *names[] = { "csv", "cret", "_setjmp", "_longjmp",
+				 "ovhndlr1", 0 };
+	register char **p;
+	register short *hp;
+	register SYMBOL *sp;
+	VADDR	vsym;
+
+	for (p = names; *p; p++) {
+		hp = slookup(*p);
+		if (*hp == -1)
+			continue;
+		vsym = sym2va(*hp);
+		sp = (SYMBOL *)(vmmapseg(&Vspace, VSEG(vsym))->s_cinfo +
+				VOFF(vsym));
+		if (sp->n_ovly) {
+			printf("%.*s: ", NNAMESIZE, *p);
+			error(1, "must be in the base (link it after -Y)");
+		}
+	}
+}
+
+/*
+ * The thunk of the function at `off' in overlay `ov', -1 if there is none.
+ */
+findthunk(ov, off)
+	int ov;
+	u_int off;
+{
+	register int i;
+
+	for (i = 0; i < nthunk; i++)
+		if (thunks[i].th_off == off && thunks[i].th_ovly == ov)
+			return(i);
+	return(-1);
+}
+
+mkthunk(ov, off)
+	int ov;
+	u_int off;
+{
+	register int i;
+
+	i = findthunk(ov, off);
+	if (i >= 0)
+		return(i);
+	if (nthunk >= NTHUNK)
+		error(1, "too many overlay thunks");
+	thunks[nthunk].th_ovly = ov;
+	thunks[nthunk].th_off = off;
+	return(nthunk++);
+}
+
+isfent(a)
+	u_int a;
+{
+	register int i;
+
+	for (i = 0; i < nfent; i++)
+		if (fent[i] == a)
+			return(1);
+	return(0);
+}
+
+/*
+ * Read all relocation words once, as pass 2 does, without output: which
+ * functions of overlays need a thunk.  An overlay starts at 0 here.
+ */
+ovscan(argc, argv)
+	int argc;
+	char **argv;
+{
+	register int c, i;
+	register char *ap, **p;
+	char save;
+	u_int basewas;
+
+	scanning = 1;
+	torigin = dorigin = borigin = 0;
+	basewas = 0;
+	libp = liblist;
+	p = argv+1;
+	for (c=1; c<argc; c++) {
+		ap = *p++;
+		if (*ap != '-') {
+			load2arg(ap, 1);
+			continue;
+		}
+		for (i=1; ap[i]; i++) switch (ap[i]) {
+
+		case 'D':
+		case 'u':
+		case 'e':
+		case 'o':
+			++c;
+			++p;
+			/* fall into ... */
+		default:
+			continue;
+		case 'L':
+			goto next;
+		case 'l':
+			save = ap[--i];		/* pass 2 reads it again */
+			ap[i]='-';
+			load2arg(&ap[i], -1);
+			ap[i]=save;
+			goto next;
+		case 'Y':
+			inov = 0;
+			curov = 0;
+			torigin = basewas;
+			continue;
+		case 'Z':
+			if (inov == 0)
+				basewas = torigin;
+			torigin = 0;
+			inov = 1;
+			curov++;
+			continue;
+		}
+next:
+		;
+	}
+	scanning = 0;
+	inov = curov = 0;
+	torigin = dorigin = borigin = 0;
+	libp = liblist;
+}
+#endif
+
 ldrsym(ix, val, type)
 	short	ix;
 	u_int	val;
@@ -1213,9 +1434,18 @@ setupout()
 		tcreat(&voutb, 1);
 	filhdr.e.a_magic = (Oflag ? A_MAGIC4 : (iflag ? A_MAGIC3 : (nflag ? A_MAGIC2 : A_MAGIC1)));
 	if (numov) {
+#ifdef z8001
+		if (Oflag)
+			error(1, "-O cannot be used with overlays");
+#endif
 		if (filhdr.e.a_magic == A_MAGIC1)
 			error(1, "-n or -i must be used with overlays");
+#ifdef z8001
+		/* |= 020 does not give E830 and E831 from E810 and E811 */
+		filhdr.e.a_magic = iflag ? A_MAGIC6 : A_MAGIC5;
+#else
 		filhdr.e.a_magic |= 020;
+#endif
 	}
 	filhdr.e.a_text = tsize;
 	filhdr.e.a_data = dsize;
@@ -1259,6 +1489,9 @@ load2arg(acp, flag)
 				cp++;
 			while (cp >= acp && *--cp != '/')
 				;
+#ifdef z8001
+			if (!scanning)
+#endif
 			mkfsym(++cp);
 			load2(0L);
 			break;
@@ -1268,6 +1501,9 @@ load2arg(acp, flag)
 			for (lp = libp; lp->loc != -1; lp++) {
 				lseek(infil, lp->loc, L_SET);
 				get_arobj(infil);
+#ifdef z8001
+				if (!scanning)
+#endif
 				mkfsym(chdr.name);
 				load2(lp->loc + sizeof (struct ar_hdr) + 
 					chdr.lname);
@@ -1302,6 +1538,10 @@ long loc;
 	 */
 	lp = local;
 	symno = -1;
+#ifdef z8001
+	nfent = 0;
+	funcname[0] = 0;
+#endif
 	dseek(SYMBOLS, loc + N_SYMOFF(filhdr), filhdr.e.a_syms);
 	stroff = loc + N_STROFF(filhdr);
 
@@ -1354,11 +1594,35 @@ long loc;
 		}
 
 		type = cursym.n_type;
+#ifdef z8001
+		if (numov && (objsym.n_type&N_TYPE) == N_TEXT &&
+		    cursym.n_name[0] == '_') {
+			strncpy(funcname, cursym.n_name, NNAMESIZE);
+			funcval = cursym.n_value;
+			/* the functions of an overlay object */
+			if (inov) {
+				if (nfent >= NFENT)
+					error(1, "too many functions in one file");
+				fent[nfent++] = objsym.n_value;
+			}
+		}
+		/*
+		 * `~name' is the function itself (the thunk has the name
+		 * `_name'); as gives it the value 0 in every module.
+		 */
+		if (numov && type == N_TEXT && cursym.n_name[0] == '~' &&
+		    !strncmp(cursym.n_name+1, funcname+1, NNAMESIZE-1))
+			cursym.n_value = funcval;
+#endif
 		if (Sflag) {
 			mtype = type&037;
 			if (mtype==1 || mtype>4) continue;
 		}
 		if ((type&N_EXT) == 0) {
+#ifdef z8001
+			if (scanning)
+				continue;
+#endif
 			if (!sflag && !xflag &&
 			    (!Xflag || cursym.n_name[0] != 'L')) {
 				/*
@@ -1385,6 +1649,10 @@ long loc;
 		vsym = sym2va(i);
 		sp = (SYMBOL *)(vmmapseg(&Vspace,VSEG(vsym))->s_cinfo +
 				VOFF(vsym));
+#ifdef z8001
+		if (scanning)
+			continue;
+#endif
 		if (cursym.n_type != sp->n_type
 		    || cursym.n_value != sp->n_value && !sp->n_ovly
 		    || sp->n_ovly && cursym.n_value != sp->sovalue) {
@@ -1405,7 +1673,13 @@ long loc;
 		}
 	dseek(TEXT, loc + N_TXTOFF(filhdr.e), filhdr.e.a_text);
 	dseek(RELOC, loc + N_TRELOC(filhdr.e), filhdr.e.a_text);
+#ifdef z8001
+	intext = 1;
+#endif
 	load2td(lp, ctrel, inov ? voutb : toutb, troutb);
+#ifdef z8001
+	intext = 0;
+#endif
 	dseek(TEXT, loc + N_DATOFF(filhdr), filhdr.e.a_data);
 	dseek(RELOC, loc + N_DRELOC(filhdr), filhdr.e.a_data);
 	load2td(lp, cdrel, doutb, droutb);
@@ -1423,6 +1697,12 @@ load2td(lp, creloc, b1, b2)
 	register SYMBOL *sp;
 	short	i;
 	VADDR	vsym;
+#ifdef z8001
+	u_int	prevt, prevr;
+	int	direct;
+
+	prevt = prevr = 0;
+#endif
 
 	for (;;) {
 /*
@@ -1462,9 +1742,29 @@ load2td(lp, creloc, b1, b2)
 		} else
 			r = *Input[RELOC].Iptr++;
 
+#ifdef z8001
+		/* `call a' and `jp cc,a': the word in front of the address is
+		 * the unrelocated instruction */
+		direct = intext && (prevr&016) == RABS &&
+		    (prevt == CALLADR || (prevt & 0xFFF0) == JPADR);
+		prevt = t;
+		prevr = r;
+#endif
+
 		switch (r&016) {
 
 		case RTEXT:
+#ifdef z8001
+			/* the address of a function of the own overlay */
+			if (inov && !direct && !(r&01) && isfent(t)) {
+				register int k;
+
+				t = t + ctrel - (scanning ? 0 : ovbase);
+				k = scanning ? mkthunk(curov, t) : findthunk(curov, t);
+				t = thbase + k * THUNKSIZ;
+				break;
+			}
+#endif
 			t += ctrel;
 			break;
 		case RDATA:
@@ -1480,12 +1780,30 @@ load2td(lp, creloc, b1, b2)
 					VOFF(vsym));
 			if (sp->n_type==N_EXT+N_UNDF) {
 #ifdef z8001
+				if (scanning)
+					break;
 				if ((u_int)(nsym + i) > 07777)
 					error(1, "too many symbols for a relocation word");
 #endif
 				r = (r&01) + ((nsym + i)<<4) + REXT;
 				break;
 			}
+#ifdef z8001
+			if (sp->n_ovly && sp->n_type == N_EXT+N_TEXT) {
+				/* a call or jump inside the overlay goes direct,
+				 * everything else through the thunk */
+				if (direct && sp->n_ovly == curov) {
+					t += sp->sovalue;
+					break;
+				}
+				if (t != 0 || (r&01))
+					error(1, "reference into an overlay function");
+				if (scanning)
+					mkthunk(sp->n_ovly, sp->n_value);
+				t = sp->n_value;
+				break;
+			}
+#endif
 			t += sp->n_value;
 			r = (r&01) + ((sp->n_type-(N_EXT+N_ABS))<<1);
 			break;
@@ -1500,6 +1818,10 @@ load2td(lp, creloc, b1, b2)
 		}
 		if (r&01)
 			t -= creloc;
+#ifdef z8001
+		if (scanning)
+			continue;
+#endif
 		putw(t, b1);
 		if (rflag)
 			putw(r, b2);
@@ -1525,6 +1847,16 @@ finishout()
 			ovhndlr.n_name[HNDLR_NUM] = "0123456789abcdef"[n];
 			aovhndlr[n] = adrof(ovhndlr.n_name);
 		}
+#ifdef z8001
+		for (n = 0; n < nthunk; n++) {
+			thunk[0] = PUSHIM;	/* push @r15,#function */
+			thunk[1] = ovbase + thunks[n].th_off;
+			thunk[2] = JPUNC;	/* jp ovhndlr<ov> */
+			thunk[3] = aovhndlr[thunks[n].th_ovly];
+			fwrite(thunk, THUNKSIZ, 1, toutb);
+			torigin += THUNKSIZ;
+		}
+#else
 		for (n=0,vsym=sym2va(0); n < symindex; n++,vsym=sym2va(n)) {
 			sp = (SYMBOL *)(vmmapseg(&Vspace, VSEG(vsym))->s_cinfo +
 					VOFF(vsym));
@@ -1537,6 +1869,7 @@ finishout()
 				torigin += THUNKSIZ;
 			}
 		}
+#endif
 	}
 	if (nflag||iflag) {
 		n = torigin;
@@ -2060,7 +2393,11 @@ struct local *alp;
 roundov()
 	{
 
+#ifdef z8001
+	while	(torigin & OVPAD)
+#else
 	while	(torigin & 077)
+#endif
 		{
 		putw(0, voutb);
 		torigin += sizeof (int);

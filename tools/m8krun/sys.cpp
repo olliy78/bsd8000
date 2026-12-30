@@ -735,7 +735,7 @@ void ptrace_stop() {
 // trap.c case 6+USER
 void syscall_entry(unsigned code) {
     Z8000& c = P->cpu;
-    if (!opt.em256 && code == 0x80) {       // switch the overlay (text.c ovsw)
+    if (!opt.em256 && (code == 0x80 || code == 0xFF)) {    // switch the overlay (text.c ovsw; BSD 8000: sc #255)
         unsigned n = c.r(0);
         Image& im = P->img;
         if (!im.overlays || (n && (n > 15 || !im.ovpages[n]))) {

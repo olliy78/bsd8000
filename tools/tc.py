@@ -323,11 +323,11 @@ DEFAULT_CACHE = Cache()
 def run_guest(program, args, cwd, include=None, timeout=TIMEOUT, root=None, mounts=None):
     """Run a Z8001 program under m8krun with `cwd` as /w -> (status, output).  `root`: a directory above `cwd` to be seen
     as /w instead (the program starts in the matching directory below it); `mounts` {guest directory: host directory}.  Programs with separate I and D (E811,
-    E831) run with the memory model of the EM1024, all others (the seed tools) with that of the EM256."""
+    E831) and with overlays (E830) run with the memory model of the EM1024, all others (the seed tools) with that of the EM256."""
     with open(program, "rb") as f:
         magic = f.read(2)
     cmd = [m8krun.program()]
-    if magic not in (b"\xe8\x11", b"\xe8\x31"):
+    if magic not in (b"\xe8\x11", b"\xe8\x30", b"\xe8\x31"):
         cmd.append("--em256")
     cmd += ["-m", "/w=" + os.path.abspath(root or cwd)]
     for guest, host in sorted((mounts or {}).items()):
@@ -733,7 +733,7 @@ def compile_many(sources, outdir, tools=None, jobs=None, **kw):
 
 
 def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CACHE):
-    """Link OBJECTS (.o and .a, in this order) with crt0 and libc into OUT."""
+    """Link OBJECTS (.o and .a, in this order; -Z and -Y of ld may stand between them) with crt0 and libc into OUT."""
     tools = tools or Toolset.seed()
     if tools.newas and not tools.newld:
         raise ToolError("driver", None, "the objects of the new as need the new ld", out)
@@ -744,6 +744,9 @@ def link(objects, out, tools=None, separate=False, strip=False, cache=DEFAULT_CA
         libs.insert(0, "libz.a")
     names = []
     for k, path in enumerate(objects):
+        if path.startswith("-"):            # an option of ld (-Z, -Y) at this place
+            names.append(path)
+            continue
         n = _guest_name(path, ".o")
         if n in files:
             n = "%d%s" % (k, os.path.splitext(path)[1])
@@ -828,12 +831,24 @@ def archive(members):
     return b"".join(out)
 
 
-def build_helpers(tools=None, outdir=None, cache=DEFAULT_CACHE):
-    """the run-time routines of our c1 (usr/src/lib/libc/z8001/gen) as an archive -> path of outdir/libz.a"""
+def build_helpers(tools=None, outdir=None, cache=DEFAULT_CACHE, edits=None):
+    """the run-time routines of our c1 (usr/src/lib/libc/z8001/gen) as an archive -> path of outdir/libz.a.  `edits`
+    maps a file name to [(old, new)] changes of the copy that is assembled (for the counter-checks of the tests)."""
     tools = tools or Toolset.seed()
     outdir = outdir or os.path.join(WORK, "stage1")
     sources = sorted(os.path.join(HELPERS, n) for n in os.listdir(HELPERS) if n.endswith(".s"))
-    results = [compile(s, os.path.join(outdir, "objz"), tools, cache=cache) for s in sources]
+    unknown = set(edits or {}) - {os.path.basename(s) for s in sources}
+    if unknown:
+        raise ToolError("driver", None, "no helper source %s" % sorted(unknown), HELPERS)
+    results = []
+    for s in sources:
+        name = os.path.basename(s)
+        if edits and name in edits:
+            text = {name: _read(s)}
+            _edit(text, {name: edits[name]})
+            s = os.path.join(outdir, "gen-edit", name)
+            _write_atomic(s, text[name])
+        results.append(compile(s, os.path.join(outdir, "objz"), tools, cache=cache))
     out = os.path.join(outdir, "libz.a")
     _write_atomic(out, archive([(os.path.basename(r.path), _read(r.path)) for r in results]))
     return out

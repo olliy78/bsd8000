@@ -339,15 +339,6 @@ def test_o_u_e_D_M_t_q_v(ld):
     assert r.status != 0 and "cannot open" in r.output and not r.exists("a.out")
 
 
-def test_overlays_are_refused(ld):
-    """until plan M1.3 no file is better than a wrong one"""
-    files = {"a.o": define("_a"), "b.o": define("_b")}
-    for args in (["-i", "a.o", "-Z", "b.o", "-Y"], ["-n", "-Z", "a.o", "b.o"]):
-        r = ld(*args, files=files)
-        assert r.status != 0 and "-Z: overlays are not supported for the z8001 yet" in r.output, r.output
-        assert not r.exists("a.out") and not r.exists("l.out")
-
-
 # ---- errors
 
 def test_undefined(ld):

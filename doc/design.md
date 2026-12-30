@@ -1,6 +1,6 @@
 # The machine-dependent part of the kernel (M2)
 
-State 2026-12-30: *draft* for gate G1.  Nothing of it is implemented.  Marks: *measured*, *doc* (source or document of mutos8k), *assumed*.
+State 2026-12-30: approved by the owner (gate G1).  Nothing of it is implemented yet.  Marks: *measured*, *doc* (source or document of mutos8k), *assumed*.
 Machine-readable parts: `design/pdp_functions.txt` (M2.1) and `design/memory.json` (M2.2), checked by `tests/test_design.py`.
 Already fixed elsewhere: system calls and signal frame (`syscall.md`), formats and overlays of programs (`object_format.md`), network (`net_supervisor.md`).
 
@@ -125,9 +125,9 @@ Decision:
 The routines return the old level and `splx` restores it; the `sed` scripts of `conf/spl` are not needed.  The U880 has no software interrupts:
 `softclock` and the network run on the way out of a trap when the level falls to 0, as PL500 does for `knetisr`.
 
-## 8. Open questions for G1
+## 8. Questions of G1
 
-1. A crash in the network code stops the system, as on the PDP-11.  Proposal: accept.
+1. A crash in the network code stops the system, as on the PDP-11.  Accepted by the owner on 2026-12-30.
 2. 64 return stack entries: enough for one interrupt over the deepest call chain?  *Assumed*; counted in M3.2 from the call graph.
 3. The clock has 50 Hz here; `LINEHZ` 50.
 

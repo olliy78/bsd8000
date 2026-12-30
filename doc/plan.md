@@ -104,13 +104,13 @@ Marking: *measured* = read or measured in the sources; *assumed* = to be checked
 
 | Package | Content | Unit tests | System tests | State |
 |---|---|---|---|---|
-| M2.1 | Function by function list of `sys/pdp`: keep, rewrite, drop. | every function of `sys/pdp` appears in the list (script) | - | draft 2026-12-30: `doc/design.md` |
-| M2.2 | Memory map: fixed addresses of the U880 side, kernel data, u page, windows, base text, overlay area, physical layout for 1 and 4 MB. | memory map in a machine-readable file, checked for overlaps | map agrees with the emulator board | draft 2026-12-30: `doc/design.md` |
-| M2.3 | u area: contents, kernel stack size (2 KB on the PDP-11), stack overflow check. | size of `struct user` from the compiler | - | draft 2026-12-30: `doc/design.md` |
-| M2.4 | Interfaces: trap frame, system call, signal frame, `ptrace`, core file, `vfork`. | structure offsets in C and assembler agree | - | draft 2026-12-30: `doc/design.md` |
-| M2.5 | Interrupt levels: mapping of `spl0` to `spl7` onto the vectored interrupts of the Z8001. | table of `spl` levels complete | - | draft 2026-12-30: `doc/design.md` |
+| M2.1 | Function by function list of `sys/pdp`: keep, rewrite, drop. | every function of `sys/pdp` appears in the list (script) | - | done 2026-12-30: `doc/design.md` |
+| M2.2 | Memory map: fixed addresses of the U880 side, kernel data, u page, windows, base text, overlay area, physical layout for 1 and 4 MB. | memory map in a machine-readable file, checked for overlaps | map agrees with the emulator board | done 2026-12-30: `doc/design.md` |
+| M2.3 | u area: contents, kernel stack size (2 KB on the PDP-11), stack overflow check. | size of `struct user` from the compiler | - | done 2026-12-30: `doc/design.md` |
+| M2.4 | Interfaces: trap frame, system call, signal frame, `ptrace`, core file, `vfork`. | structure offsets in C and assembler agree | - | done 2026-12-30: `doc/design.md` |
+| M2.5 | Interrupt levels: mapping of `spl0` to `spl7` onto the vectored interrupts of the Z8001. | table of `spl` levels complete | - | done 2026-12-30: `doc/design.md` |
 
-- **Gate G1:** owner's review of the document.
+- **Gate G1:** owner's review of the document. **Passed 2026-12-30.**
 
 ### M3: the kernel starts
 

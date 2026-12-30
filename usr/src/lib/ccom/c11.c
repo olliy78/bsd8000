@@ -1036,6 +1036,22 @@ psoct(an)
 #endif
 }
 
+#ifdef z8001
+/*
+ * A frame of more than a page can jump over the warning page below the stack, and an access beyond it cannot be
+ * repeated: touch the frame page by page from the top, so that the system grows the stack first (doc/ccom.md).
+ */
+probe(size)
+unsigned size;
+{
+	register unsigned k;
+
+	for (k = 010000; k < size && k; k += 010000)
+		printf("ld	r0,%%%x(r14)\n", (0 - (k + 12)) & 0177777);
+}
+#endif
+
+
 /*
  * Read in an intermediate file.
  */
@@ -1194,6 +1210,9 @@ getree()
 			printf("dec	SP,#%%%x\n", t);
 		else if (t != 0)
 			printf("sub	SP,#%%%x\n", t);
+#ifdef z8001
+		probe(t);
+#endif
 		endf = 1;
 		yf0 = 0;
 		break;

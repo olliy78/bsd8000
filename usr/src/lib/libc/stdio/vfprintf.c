@@ -34,7 +34,12 @@ static char sccsid[] = "@(#)wbuf.c      1.0 (2.11BSD) 2025/12/26";
 
 #include "local.h"
 
+#ifdef z8001
+/* %f of an IEEE double has up to 309 digits in front of the point */
+#define	SZBUF	400
+#else
 #define	SZBUF	84	/* Max # of digits (est.) */
+#endif
 
 /*
  * matchtab[] contains everything that can be matched in a format string.
@@ -176,9 +181,16 @@ intfmt:			mtab = (char *)&pri.flags;
 				chp = ap++;
 				mtab = ap++;
 #else
+#ifdef z8001
+				/* big-endian: the char is the second byte of the int */
+				(void)va_arg(ap, int);
+				chp = ap - 1;
+				mtab = ap;
+#else
 				char *cw = va_arg(ap, int);
 				mtab = chp = &cw;
 				mtab++;
+#endif
 #endif
 			} else if (*mtab == 's') { // s
 				mtab = chp = va_arg(ap, char *);
@@ -194,6 +206,13 @@ intfmt:			mtab = (char *)&pri.flags;
 			}
 			pri.flags &= ~(FALT|FPLUS|FSPC|NDFND);
 		} else if (ch < CBASE) {
+#ifdef z8001
+			/* room for the digits of a large precision */
+			if (pri.ndigit > 60 && pri.ndigit + 340 > pri.nallo) {
+				pri.nallo = pri.ndigit + 340;
+				pri.bend = alloca(pri.nallo) + pri.nallo;
+			}
+#endif
 			chp = __pfcom(*mtab, &pri);
 			mtab = pri.bend;
 		} else { // compat

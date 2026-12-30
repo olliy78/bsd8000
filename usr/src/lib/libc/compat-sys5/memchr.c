@@ -18,7 +18,12 @@ memchr(s, c, n)
 	register c, n;
 {
 	while (--n >= 0)
+#ifdef z8001
+		/* PL500 never finds a byte of 0200 and more: char is signed */
+		if ((*s++ & 0377) == (c & 0377))
+#else
 		if (*s++ == c)
+#endif
 			return (--s);
 	return (0);
 }

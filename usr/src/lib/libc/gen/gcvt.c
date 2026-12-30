@@ -37,6 +37,12 @@ char *buf;
 			*p2++ = '-';
 		} else
 			*p2++ = '+';
+#ifdef z8001
+		if (decpt >= 100) {
+			*p2++ = decpt/100 + '0';
+			decpt %= 100;
+		}
+#endif
 		*p2++ = decpt/10 + '0';
 		*p2++ = decpt%10 + '0';
 	} else {

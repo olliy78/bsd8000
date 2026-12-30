@@ -104,8 +104,14 @@ sendsig(p, sig, mask)
 	scp->sc_mask = mask;
 	scp->sc_sp = regs[R6];
 	scp->sc_fp = regs[R5];
+#ifdef z8001
+	/* replaced with the machine dependent code of the Z8001 (plan M3) */
+	scp->sc_r[1] = regs[R1];
+	scp->sc_r[0] = regs[R0];
+#else
 	scp->sc_r1 = regs[R1];
 	scp->sc_r0 = regs[R0];
+#endif
 	scp->sc_pc = regs[R7];
 	scp->sc_ps = regs[RPS];
 	scp->sc_ovno = u.u_ovdata.uo_ovbase ? u.u_ovdata.uo_curov : 0;
@@ -150,8 +156,13 @@ sigreturn()
 	u.u_procp->p_sigmask = scp->sc_mask & ~sigcantmask;
 	regs[R6] = scp->sc_sp;
 	regs[R5] = scp->sc_fp;
+#ifdef z8001
+	regs[R1] = scp->sc_r[1];
+	regs[R0] = scp->sc_r[0];
+#else
 	regs[R1] = scp->sc_r1;
 	regs[R0] = scp->sc_r0;
+#endif
 	regs[R7] = scp->sc_pc;
 	regs[RPS] = scp->sc_ps;
 }

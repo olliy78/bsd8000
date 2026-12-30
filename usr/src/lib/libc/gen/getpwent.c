@@ -50,7 +50,12 @@ getpwent()
 			rval = fetch_pw(key);
 		} else /* _pw_fp */
 			rval = scanpw();
+#ifdef z8001
+	/* only the data base has records by number and by uid: of a plain file every line is an entry */
+	} while (rval && _pw_db && _pw_flag != _PW_KEYBYNAME);
+#else
 	} while (rval && _pw_flag != _PW_KEYBYNAME);
+#endif
 	if (rval)
 		getpw();
 	return(rval ? &_pw_passwd : (struct passwd *)NULL);

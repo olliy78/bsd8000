@@ -159,7 +159,11 @@ def test_the_corpus_of_the_compiler(c1tools, seedtools, newas, tmp_path):
     for name in ("sys/kern_prot.c", "sys/kern_exec.c", "sys/ufs_bio.c"):
         i = kprobe.preprocess(name, str(tmp_path / "k" / (os.path.basename(name)[:-2] + ".i")), ktools)
         files.append(tc.compile(i, str(tmp_path / "k"), ktools, stop="s").path)
-    files += sorted(glob.glob(os.path.join(tc.HELPERS, "*.s")))
+    # the run time routines and the assembler of the libc (z8001/crt, csu, gen, sys, stdio)
+    # not the two with names that are equal in 8 characters, which the seed as merges (module rollback_ and rollback,
+    # _longjmp and _longjmperror)
+    files += sorted(f for f in glob.glob(os.path.join(tc.Z8001LIB, "*", "*.s"))
+                    if os.path.basename(f) not in ("rollback.s", "setjmp.s"))
     generated = str(tmp_path / "table.s")
     tc.build_c1(c1tools, str(tmp_path / "c1"))
     files.append(str(tmp_path / "c1" / "gen" / "table_z8k.s"))

@@ -3,7 +3,11 @@
 /*
  * this is a "struct sigcontext" by another name.  See signal.h
 */
+#ifdef z8001
+typedef int jmp_buf[16];	/* struct sigcontext of doc/syscall.md */
+#else
 typedef int jmp_buf[10];
+#endif
 
 int setjmp(jmp_buf env);
 int _setjmp(jmp_buf env);

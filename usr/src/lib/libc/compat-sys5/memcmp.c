@@ -18,6 +18,11 @@ memcmp(s1, s2, n)
 {
 	while (--n >= 0)
 		if (*s1++ != *s2++)
+#ifdef z8001
+			/* as unsigned char (ISO C); PL500 compares signed char */
+			return ((*--s1 & 0377) - (*--s2 & 0377));
+#else
 			return (*--s1 - *--s2);
+#endif
 	return (0);
 }

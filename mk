@@ -12,6 +12,10 @@ toolchain)
 	shift
 	exec python3 -I tools/tc.py toolchain "$@"
 	;;
+kernel)
+	shift
+	exec python3 -I tools/kbuild.py "$@"
+	;;
 regress)
 	shift
 	exec python3 -I tools/regress.py "$@"
@@ -23,6 +27,8 @@ usage: ./mk COMMAND
   toolchain [-o DIR] [-j N] [--no-cache]
                          build stage 1, 2 and 3 of the tool chain, compare 2 with 3 and install into work/toolchain
                          (doc/toolchain.md)
+  kernel [-o DIR] [-j N] [--no-cache]
+                         build the kernel of BSD 8000 into work/kernel/unix (doc/kernel_build.md)
   regress [pytest args]  stage R1: R0 and the host system tests; summary in work/regress/summary.txt; fails on any
                          failure and on every skip that tests/allowed_skips.txt does not list
   help                   this text

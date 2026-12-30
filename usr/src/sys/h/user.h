@@ -141,6 +141,10 @@ struct user {
 	} u_ncache;
 	short	u_xxxx[2];		/* spare */
 	char	u_login[MAXLOGNAME];	/* setlogin/getlogin */
+#ifdef z8001
+	int	u_kovsp;		/* return stack of the kernel overlays: one past
+					 * the newest entry (z8001/mch_csv.s) */
+#endif
 	short	u_stack[1];		/* kernel stack per user
 					 * extends from u + USIZE*64
 					 * backward not to reach here

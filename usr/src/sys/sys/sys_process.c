@@ -153,12 +153,22 @@ procxmt()
 		p = (int *)&((physadr)&u)->r[i/sizeof(int)];
 		if (p >= (int *)&u.u_fps && p < (int *)&u.u_fps.u_fpregs[6])
 			goto ok;
+#ifdef z8001
+		/* r0 to r14, the stack pointer and the program counter */
+		for (i=0; i<NREGS-3; i++)
+#else
 		for (i=0; i<8; i++)
+#endif
 			if (p == &u.u_ar0[regloc[i]])
 				goto ok;
 		if (p == &u.u_ar0[RPS]) {
+#ifdef z8001
+			/* the condition flags only, never the mode or the interrupts */
+			ipc.ip_data = (*p & ~PSL_ALLCC) | (ipc.ip_data & PSL_ALLCC);
+#else
 			ipc.ip_data |= PSL_USERSET;	/* user space */
 			ipc.ip_data &= ~PSL_USERCLR;	/* priority 0 */
+#endif
 			goto ok;
 		}
 		if ((p == (int *)&u.u_ovdata.uo_curov) && ((ipc.ip_data >= 0) &&

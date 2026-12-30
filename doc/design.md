@@ -48,6 +48,7 @@ released, so an interrupt may use the stack at any point.  `setjmp` stores its p
 Price: an entry for a data page that changes (windows, u page) is written once for each kernel segment, four words instead of one.
 
 `ld` has to make these thunks (option for the kernel, `-k`); the handler of programs stays.  The split: base 40 KB, three overlays of 24 KB, 112 KB in all.
+These are limits: the overlays begin behind the base rounded to 4 KB (M3.2: at 8000H), so the start code maps by the sizes in the file header.
 Base: traps, copy routines, `kern_synch`, `kern_clock`, `ufs_bio`, the mailbox drivers, `tty`, `subr_prf`, `vm_swap` (*assumed*, to be chosen by call counts in M3.2).
 
 ## 4. Memory (M2.2)

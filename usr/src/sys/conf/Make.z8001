@@ -1,0 +1,36 @@
+#
+#	BSD 8000: the machine dependent part of the kernel, in the form of Make.pdp.
+#
+#	config copies it into the directory of the machine; Make.z8unix calls it for the
+#	objects of ../machine (z8001) and for the routines it takes from the C library.
+#
+M=	../machine
+CRT=	../../lib/libc/z8001/crt
+GEN=	../../lib/libc/gen
+SYS5=	../../lib/libc/compat-sys5
+VPATH=	../machine:../../lib/libc/z8001/crt:../../lib/libc/gen:../../lib/libc/compat-sys5
+
+CFILES=	${M}/clock.c ${M}/conf.c ${M}/cons.c ${M}/kern_pdp.c \
+	${M}/mch_cstr.c ${M}/stubs.c ${M}/trap.c \
+	${GEN}/bcmp.c ${GEN}/bcopy.c ${GEN}/bzero.c ${GEN}/ffs.c ${GEN}/insque.c \
+	${GEN}/remque.c ${GEN}/strlen.c
+COBJS=	clock.o conf.o cons.o kern_pdp.o mch_cstr.o stubs.o trap.o \
+	bcmp.o bcopy.o bzero.o ffs.o insque.o remque.o strlen.o
+
+SFILES=	${M}/mch_csv.s ${M}/mch_vars.s ${M}/mch_xxx.s ${M}/scb.s \
+	${CRT}/cdiv.s ${CRT}/ldiv.s ${CRT}/udiv.s ${CRT}/uldiv.s
+SOBJS=	mch_csv.o mch_vars.o mch_xxx.o scb.o cdiv.o ldiv.o udiv.o uldiv.o
+
+.c.o:
+	${CC} ${CFLAGS} -c $*.c
+
+.s.o:
+	${CPP} $*.s | ${AS} -o $@
+
+all: assym.h ${COBJS} ${SOBJS}
+
+assym.h: genassym
+	./genassym > $@
+
+genassym:
+	${CC} -O ${CFLAGS} ${M}/genassym.c -o $@

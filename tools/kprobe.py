@@ -4,12 +4,17 @@ GENERIC configuration, compiled with stage 1 and assembled; nothing is linked or
   python3 -I tools/kprobe.py [-O] [-j N] [FILE...]      table of sizes, messages; exit status 1 if a file fails
   python3 -I tools/kprobe.py --data 2,4,6               estimate of the kernel data space for so many users
 
+The files of sys/sys see the machine headers of the Z8001 (a copy of usr/src/sys below work/kprobe in which the link
+`machine` points to z8001, as conf/config makes it), those of sys/pdp the headers they were written for.
+
 The cpp of 2.11BSD does the preprocessing (stage 1, headers of this tree only), as cc would call it."""
 import argparse
 import concurrent.futures
 import glob
 import os
+import shutil
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -38,14 +43,33 @@ def toolset():
     return tc.Toolset.stage1(include=tc.include_tree())
 
 
+_staged, _staging = [], threading.Lock()
+
+
+def z8001_tree():
+    """-> the copy of usr/src/sys with machine -> z8001, made once"""
+    with _staging:
+        if not _staged:
+            top = os.path.join(WORK, "z8001")
+            shutil.rmtree(top, ignore_errors=True)
+            shutil.copytree(SYS, top, symlinks=True)
+            link = os.path.join(top, "machine")
+            os.unlink(link)
+            os.symlink("z8001", link)
+            _staged.append(top)
+    return _staged[0]
+
+
 def preprocess(name, out, tools, defines=DEFINES):
     """`name` relative to sys, or an absolute path (a text that includes headers as a file of GENERIC would)"""
-    includes = [".", "../h"]
+    includes = [".", "../h", ".."]       # "..": <machine/x.h>
     if os.path.isabs(name):
         root = os.path.dirname(name)
         return tc.preprocess_tree(os.path.basename(name), out, tools, root, root, ["/s/GENERIC", "/s/h"], defines,
                                   mounts={"/s": SYS})[0]
-    return tc.preprocess_tree(os.path.join("..", name), out, tools, CONFIG, SYS, includes, defines)[0]
+    top = z8001_tree() if name.startswith("sys/") else SYS
+    return tc.preprocess_tree(os.path.join("..", name), out, tools, os.path.join(top, os.path.basename(CONFIG)), top,
+                              includes, defines)[0]
 
 
 def object_sizes(path):

@@ -29,6 +29,19 @@
 
 #define	KB(val)		((u_int)(val * 1024))
 
+#ifdef z8001
+/*
+ * BSD 8000 (doc/design.md, sections 3 and 4): a base of at most 40 KB, three overlays of at most
+ * 24 KB each, and data and bss below the window of segment 5 at B000.
+ */
+#define	BASEMAX		KB(40)
+#define	OVMAX		KB(24)
+#define	NKOVL		3
+#define	DATAMAX		KB(44)		/* 0xB000 */
+#else
+#define	OVMAX		KB(8)
+#endif
+
 #define	N_END		0
 #define	N_NBUF		1
 #define	N_PROC		4
@@ -168,6 +181,17 @@ main(argc, argv)
 	 *	0431-- overlaid separate I/D
 	 */
 	case A_MAGIC6:
+#ifdef z8001
+		if (obj.a_text > BASEMAX) {
+			printf("base segment is %u, max is %u, too large by %u bytes.\n", obj.a_text, BASEMAX, obj.a_text - BASEMAX);
+			errs++;
+		}
+		size = (long)obj.a_data + (long)obj.a_bss;
+		if (size > DATAMAX) {
+			printf("data is %ld, max is %u, too large by %ld bytes.\n", size, DATAMAX, size - DATAMAX);
+			errs++;
+		}
+#else
 		if (obj.a_text > KB(56)) {
 			printf("base segment is %u, max is %u, too large by %u bytes.\n", obj.a_text, KB(56), obj.a_text - KB(56));
 			errs++;
@@ -181,16 +205,23 @@ main(argc, argv)
 			printf("data is %ld, max is %u, too large by %ld bytes.\n", size, KB(48), size - KB(48));
 			errs++;
 		}
+#endif
 		totsize = obj.a_text + cround(size);
 
 checkov:
 		for (i = 0;i < NOVL;i++) {
 			totsize += ovlhdr.ov_siz[i];
-			if (ovlhdr.ov_siz[i] > KB(8)) {
-				printf("overlay %d is %u, max is %u, too large by %u bytes.\n", i + 1, ovlhdr.ov_siz[i], KB(8), ovlhdr.ov_siz[i] - KB(8));
+			if (ovlhdr.ov_siz[i] > OVMAX) {
+				printf("overlay %d is %u, max is %u, too large by %u bytes.\n", i + 1, ovlhdr.ov_siz[i], OVMAX, ovlhdr.ov_siz[i] - OVMAX);
 				errs++;
 				texterrs++;
 			}
+#ifdef z8001
+			if (i >= NKOVL && ovlhdr.ov_siz[i]) {
+				printf("overlay %d is not empty, the kernel has %d.\n", i + 1, NKOVL);
+				errs++;
+			}
+#endif
 			/*
 			 * check for zero length overlay in the middle of
 			 * non-zero length overlays (boot croaks when faced
@@ -218,6 +249,7 @@ checkov:
 		exit(-1);
 	}
 	ninode = getval(N_NINODE);
+#ifndef z8001
 	if (!texterrs)
 		{
 		if (nl[N_PROC].n_value >= 0120000) {
@@ -225,6 +257,7 @@ checkov:
 			errs++;
 			}
 		}
+#endif
 	totsize += (getval(N_NBUF) * MAXBSIZE);
 	if (nl[N_CLIST].n_value)
 		totsize += cround(getval(N_CLIST) * (long)sizeof(struct cblock));

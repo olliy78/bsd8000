@@ -167,6 +167,20 @@ The entry point to the overlay may be defined with the
 option.
 This option allows the creation of a `replacement executable'
 format.
+.TP
+.B \-k
+Z8001 only, together with
+.B \-i
+and overlays: link the kernel.  Overlay
+.I n
+(at most 3) is system segment
+.IR n +4,
+and the thunk of a function of an overlay is
+.RI "`ld r4,#" function "; ld r1,#" segment "; jp kov'"
+(12 bytes), with the segment number in the high byte.  The routine
+.B kov
+is the handler and must be in the base.  The option stands before the first
+.BR \-Z .
 .TP 
 .B \-o
 The

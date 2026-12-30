@@ -301,7 +301,11 @@ badarg:
 	 */
 	ucp = -nc - NBPW;
 	ap = ucp - na*NBPW - 3*NBPW;
+#ifdef z8001
+	u.u_ar0[SP] = ap;
+#else
 	u.u_ar0[R6] = ap;
+#endif
 	(void) suword((caddr_t)ap, na-ne);
 	nc = 0;
 	cc = 0;

@@ -132,6 +132,16 @@ QUOini()
  * (see the script :comm-to-bss).  They are in capital letters so that
  * the edit script doesn't find some other occurrence.
  */
+#ifdef z8001
+/*
+ * The Z8001 has no part of the data space that is remapped under these tables, so the edit of the
+ * compiler output is not needed.
+ */
+struct proc	proc[NPROC];
+struct file	file[NFILE];
+struct text	text[NTEXT];
+#else
 struct proc	PROC[NPROC];
 struct file	FILE[NFILE];
 struct text	TEXT[NTEXT];
+#endif

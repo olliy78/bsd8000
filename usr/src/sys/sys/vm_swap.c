@@ -133,10 +133,14 @@ swapout(p, freecore, odata, ostack)
 		int s;
 
 		s = splclock();
+#ifdef z8001
+		ucountsw(p->p_addr);	/* ru_nswap of the victim; mapping: M3.4 */
+#else
 		savekdsa6 = *KDSA6;
 		*KDSA6 = p->p_addr;
 		u.u_ru.ru_nswap++;
 		*KDSA6 = savekdsa6;
+#endif
 		splx(s);
 	}
 	swap(a[2], p->p_addr, USIZE, B_WRITE);

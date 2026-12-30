@@ -72,6 +72,17 @@ Data space of the kernel segments (`design/memory.json`):
 * **Copying:** pages through segments 3 and 4 with `ldir`; user data by segmented access to segment 1.  A bad address ends at `nofault`, which stands in the u page.
 * **Segment 2** belongs to the network and stays invalid without it.  Context 0 only.  All 512 entries are written before MAPEN, as memory and table are random after power-on.
 
+### Clicks and pages (added for M3.4)
+
+* **`coremap` only:** `malloc` rounds the size up to a page; `mfree` gives back from the first page boundary at or behind the address to the page
+  boundary at or behind the end.  So the tail that `expand` returns when a process shrinks and a whole piece are both freed exactly.  `swapmap` stays in its own units.
+* **Data:** the size stays in clicks.  The rest of the last page is reachable for the program; it is zero when the process gets the page.
+* **Stack:** it ends at FFFFH, so its size is always a whole number of pages: `exec` and `grow` round up, `SSIZE` and `SINCR` are one page.
+* **Windows:** a variable holds what each window shows; it is written before the mapper, so an interrupt between the writes restores the right state.
+  The normal state of `SEG5` is invalid: an access without mapping traps instead of reading something else.
+* **`resume`:** changes the u page and with it the stack in all four kernel segments, with interrupts off, from the base, without using the stack.
+  The mapper words of segment 1 are written by `sureg`, which `swtch` calls as in PL500.
+
 ### Start (added for M3.3)
 
 `M8KBOOT` loads one file of at most 60,288 bytes to physical address 0 (*doc*, `cpa.md` of MUTOS-plus); the kernel has about 122 KB.  So it loads a

@@ -95,8 +95,10 @@ def test_counter_no_mapper(tmp_path, kernel):
 
 
 def test_counter_no_kernel_in_memory(tmp_path, kernel):
+    """nothing in memory: the boot program reads the root disk, here a MUTOS floppy without a 2.11BSD file system"""
     _, screen = start(tmp_path, kernel, after=("g 30000000", "screen"), load=False)
-    assert "BSD 8000: no kernel, halted" in screen
+    assert "BSD 8000: no file system on the root disk, halted" in screen
+    assert VERSION not in screen
 
 
 def test_panic_on_purpose(tmp_path_factory, tmp_path, tools):
@@ -119,15 +121,35 @@ def loop(body):
             "sys/z8001/clock.c": COUNT, "sys/z8001/stubs.c": NOMAP}
 
 
+STEPS = 60              # ticks: longer than the time level 7 is held
+
+
 def rate(tmp_path, k):
-    """-> (ticks counted, ticks the machine time holds) over 40 seconds of machine time"""
+    """-> (ticks counted, ticks the machine time holds) over 40 seconds of machine time.  With level 7 held the counter
+    moves once per hold period, by all the ticks of it (51); so both ends of the window are taken where the counter has
+    just moved, found in steps of one tick."""
     address = symbol(k[1], "_nticks")
-    after = ["g 60000000", "d em:%X 4" % address, "g %d" % (TICKS * CYCLES_PER_TICK), "d em:%X 4" % address]
+    steps = ["g %d" % CYCLES_PER_TICK, "d em:%X 4" % address] * STEPS
+    after = ["g 60000000", "d em:%X 4" % address] + steps + ["g %d" % ((TICKS - STEPS) * CYCLES_PER_TICK),
+                                                             "d em:%X 4" % address] + steps
     log = kboot.Run(tmp_path, k[0], k[1]).run(after, timeout=900)
-    values = [int("".join(m), 16) for m in re.findall(r"em:%05X +(\w\w) (\w\w) (\w\w) (\w\w)" % address, log)]
-    cycles = [int(c) for c in re.findall(r"c-cyc=(\d+)", log)]
-    assert len(values) == 2, log[-2000:]
-    return values[1] - values[0], (cycles[-1] - cycles[-2]) / CYCLES_PER_TICK
+    found = re.findall(r"c-cyc=(\d+)|em:%05X +(\w\w) (\w\w) (\w\w) (\w\w)" % address, log)
+    samples, cycle = [], 0
+    for m in found:
+        if m[0]:
+            cycle = int(m[0])
+        else:
+            samples.append((int("".join(m[1:]), 16), cycle))
+    assert len(samples) == 2 * (STEPS + 1), log[-2000:]
+
+    def edge(part):
+        """the first sample after a move from which the counter goes on by at most its own tick: hardclock() runs once a tick, the catching up
+        of 51 ticks takes a few ticks itself"""
+        i = next(i for i in range(1, len(part)) if part[i][0] != part[i - 1][0])
+        return next(a for a, b in zip(part[i:], part[i + 1:]) if b[0] - a[0] <= 1)
+
+    first, last = edge(samples[:STEPS + 1]), edge(samples[STEPS + 1:])
+    return last[0] - first[0], (last[1] - first[1]) / CYCLES_PER_TICK
 
 
 def test_clock_rate(tmp_path_factory, tmp_path, tools):

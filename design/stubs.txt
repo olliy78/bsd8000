@@ -36,14 +36,6 @@ mapseg5f         M3.4
 saveseg5f        M3.4
 restorseg5f      M3.4
 ucountsw         M3.4
-initdisklabels   M3.5
-disklabelalloc   M3.5
-mdopen           M3.5
-mdclose          M3.5
-mdstrategy       M3.5
-mdroot           M3.5
-mdioctl          M3.5
-mdsize           M3.5
 dumpsys          M5.3
 dump             M5.3 dumpcore
 data physmem     M3.4

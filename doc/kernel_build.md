@@ -1,8 +1,9 @@
-# Building and starting the kernel (M3.2, M3.3)
+# Building and starting the kernel (M3.2, M3.3, M3.5)
 
 The kernel of BSD 8000 configures, compiles, links and starts on the emulated A5120.16 with the EM1024 and its mapper: boot program,
 start code, `main()`, the first lines of PL500 on the console, then the panic of the first function of M3.4.  Everything that M3.4 and
-M3.5 write is a stub that calls `panic()` with its name.
+M5.3 write is a stub that calls `panic()` with its name.  The disk driver and the boot program that reads `/unix` from the disk are
+there (M3.5).
 
 ## How to build
 
@@ -37,18 +38,19 @@ and appends `Make.z8unix` to the Makefile.  Without it the output is that of PL5
 
 | | text in the modules | in `unix`, rounded to 4,096 | limit | free below the limit |
 |---|---|---|---|---|
-| base | 30,990 + 159 thunks of 12 bytes = 32,898 | 36,864 | 40,960 | 8,062 |
+| base | 32,938 + 160 thunks of 12 bytes = 34,858 | 36,864 | 40,960 | 6,102 |
 | overlay 1 (segment 5) | 20,644 | 24,576 | 24,576 | 3,932 |
 | overlay 2 (segment 6) | 13,570 | 16,384 | 24,576 | 11,006 |
 | overlay 3 (segment 7) | 21,712 | 24,576 | 24,576 | 2,864 |
-| data + BSS (from 0000) | 4,958 + 16,318 = 21,276 | | 45,056 | 23,780 |
+| data + BSS (from 0000) | 4,924 + 17,726 = 22,650 | | 45,056 | 22,406 |
 
-The boot program has 818 bytes of text.  `checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS
+The disk driver `md.o` is 2,010 bytes of text in the base (44 data, 10 BSS; its bounce sector is 512 bytes of BSS as a common
+symbol).  The boot program has 3,260 bytes of text, 310 of data and 3,130 of BSS (M8KBOOT: at most 60,288 bytes of file).  `checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS
 above B000.
 
 ### What is still missing (*assumed*)
 
-Copy routines, process switch and windows (M3.4) and the disk (M3.5) have to be in the base or are called often; 8 KB are free there
+Copy routines, process switch and windows (M3.4) have to be in the base or are called often; 6 KB are free there
 and 17 KB in the overlays.  The floating point emulation of MUTOS-plus is not taken over: a floating point instruction gives SIGILL.
 
 ## Which module is where
@@ -58,7 +60,7 @@ pointers.  `tools/kcalls.py --propose` searches (local search, fixed seed) for a
 limit of 30,000 bytes for the base and 22,000 for an overlay.  Fixed in the base: `kern_synch`, `kern_clock`, `ufs_bio`, `tty`,
 `subr_prf`, `vm_swap`, `vm_swp` and all machine dependent objects.  The result stands in `conf/Make.z8unix`.
 
-*Measured:* 105 of 1,792 call sites go through a thunk; 159 thunks.  The distribution does not follow subjects (for example
+*Measured:* 107 of 1,822 call sites go through a thunk; 160 thunks.  The distribution does not follow subjects (for example
 `init_main` is in overlay 1); it is to be recomputed when M3.3 to M3.5 have added code.
 
 ## Depth of the return stack
@@ -99,13 +101,46 @@ program is unchanged.  Its contract with `start` is `sys/z8001/bootcon.h`, used 
 | the data of the kernel | behind the text; moved to 0000, BSS cleared to B000 |
 | r2 | first free physical page |
 | r3 | pages of memory (256 or 1,024) |
-| r4 | boot device (0 in M3.3) |
+| r4 | boot device: `makedev(5, unit * 8)`, 0 for a kernel that was in memory |
+| the table of M8KBOOT (40 bytes) | copied from physical EB80 to 0x300 of the data |
 | r5 | physical page of the u page of process 0, mapped at F000 |
 
-The boot program moves itself to B000, checks the mapper (without one: message `BSD 8000: no mapper, halted`), checks the header
-(`no kernel`), writes all 512 entries of context 0, switches MAPEN and PROTEN on and jumps to `start` in segment 0.  It and `start` execute
-`MSET`: the U880 gets the bus for a mailbox access only while MO of the U8001 is active (`mailbox.md`).  In M3.3 the debugger of the test
-puts the kernel into memory; reading `/unix` is M3.5.
+The boot program moves itself (its first 4,096 bytes) to B000, checks the mapper (without one: message
+`BSD 8000: no mapper, halted`), reads the kernel from the disk (below), checks the header, writes all 512 entries of
+context 0, switches MAPEN and PROTEN on and jumps to `start` in segment 0.  It and `start` execute `MSET`: the U880 gets
+the bus for a mailbox access only while MO of the U8001 is active (`mailbox.md`).
+
+### From the disk
+
+M8KBOOT loads the file `MUTOS.SYS` of the CP/A system disk to physical 0, so `DIR/boot` (its text and data, without the
+a.out header) is put there under that name.  At 023EH it carries the string `MUTOS-PLUS BSD8000 4`: M8KBOOT accepts a
+root on a GIDE drive only for a kernel that says so.  In the patch block of M8KBOOT set the root unit 4, the CP/A drive
+of its GIDE head and disk type 4 (`tools/gide211.py m8kboot`).  The root drive is written with `tools/gide211.py put`
+from an image of `tools/fs211.py` of at most 5,952 blocks, with the mark in sector 1 (`mailbox.md`, "Disks").
+
+`load.c` is compiled for the boot program itself (stand alone, without the PL500 stand library).  It takes the root unit
+from the table of M8KBOOT, reads the super block and `/unix` of partition a through the mailbox (polled), and puts the
+header to EC00 and the rest from 10000 on.  Of `sys/pdpstand` it has the form of `openi()`, `dlook()` and `sbmap()`
+(direct and single indirect blocks only, a kernel has at most 156 KB); there is no prompt and no choice of another
+file: the console of the boot program would need a second mailbox driver.  Each message halts the machine:
+
+| message | when |
+|---|---|
+| `BSD 8000: no mapper, halted` | no EM1024 mapper (`boot.s`) |
+| `BSD 8000: disk read error, halted` | the U880 reports an error three times |
+| `BSD 8000: no file system on the root disk, halted` | the super block is not one of 2.11BSD |
+| `BSD 8000: bad block number on the root disk, halted` | a block outside the file system |
+| `BSD 8000: bad directory on the root disk, halted` | a directory entry without a length |
+| `BSD 8000: no file /unix, halted` | |
+| `BSD 8000: /unix: wrong magic, halted` | magic, a size over its limit, or a file shorter than its header says |
+| `BSD 8000: no kernel, halted` | the header in memory is not one of a kernel (`boot.s`) |
+
+Tests put a kernel into memory with the debugger (`tests/kboot.py`): they set the word 0x5AA5 at EC30, and the boot
+program clears it and reads no disk.
+
+*Measured* (`tests/test_boot.py`, the whole machine with the GIDE card): start from the disk with 1 MB and 4 MB, also
+with random memory; `/unix` in an indirect block of the root directory; every message of the table but "bad directory"
+and "no kernel"; counter-checks.  Not measured: the guest `make` of `z8001stand/Makefile`, floppy roots.
 
 `start` (`mch_start.s`) builds the stacks and the u page of process 0, calls `main()` and enters user mode with the program of process 1
 (`icode`).  The vectors are the first bytes of the text (`scb.s`), so the PSA pointer is 0.
@@ -120,7 +155,7 @@ the full trap path to `choverlay()`, which is M3.4.
 
 ## Stubs
 
-`design/stubs.txt` names every stub with the package that replaces it (M3.4, M3.5, M5.3), the variables they fill, and the places of
+`design/stubs.txt` names every stub with the package that replaces it (M3.4, M5.3), the variables they fill, and the places of
 `sys/sys` that compile but do nothing useful before M3.4 (user addresses, mapping registers, the window of segment 5).
 `tests/test_stubs.py` keeps the list equal to `stubs.c` and checks that nothing of `design/pdp_functions.txt` marked keep or rewrite is
 lost.

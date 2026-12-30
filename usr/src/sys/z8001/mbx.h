@@ -13,17 +13,20 @@ struct mbx {
 	int	mb_seg;		/* 4: segment of the data, 0 */
 	caddr_t	mb_addr;	/* 6: address of the data, physical = data space */
 	u_int	mb_cnt;		/* 8: bytes */
-	u_int	mb_blk;		/* 10: block (disks, M3.5) */
-	u_int	mb_spare;	/* 12: the U880 copies 14 bytes */
+	u_int	mb_blkh;	/* 10: disks: the upper half of the block, ignored */
+	u_int	mb_blk;		/* 12: disks: sector of 512 bytes; the U880 copies 14 bytes */
 };
 
+#define	MB_DISK		0	/* disks, floppies and GIDE */
 #define	MB_TTY		4	/* console and serial lines */
 #define	MB_READ		0
 #define	MB_WRITE	1
 #define	MB_POLL		0x80	/* no vector: the status is polled */
+#define	MB_GOOD		1	/* status of a disk: done; anything else is an error */
 
 /* the vectors (low byte of the identifier; the high byte is the status byte A36) */
 #define	V_CLOCK		0x02	/* high byte: ticks since the last one */
+#define	V_DISK		0x0A	/* a disk is done; the high byte means nothing */
 #define	V_KEY		0x22	/* high byte: the character */
 #define	V_CNOUT		0x24	/* console output with a vector: not used */
 
@@ -35,6 +38,7 @@ struct mbx {
 #define	MB_PUTMSG	80	/* message of printf */
 #define	MB_CNOBUF	96	/* CNBUFSZ bytes */
 #define	MB_PUTBUF	160	/* 4 bytes */
+#define	MB_M8KC		768	/* 40 bytes: the unit table of M8KBOOT (md.h) */
 
 #define	cnmsg		(*(struct mbx *)MB_CNMSG)
 #define	putmsg		(*(struct mbx *)MB_PUTMSG)

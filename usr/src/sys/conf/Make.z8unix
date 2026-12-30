@@ -21,7 +21,7 @@ SUB=	sys z8001
 #
 CONF=	scb.o \
 	mch_csv.o mch_start.o mch_trap.o mch_vars.o mch_xxx.o mch_cstr.o conf.o ioconf.o stubs.o \
-	clock.o cons.o kern_pdp.o trap.o \
+	clock.o cons.o kern_pdp.o md.o trap.o \
 	cdiv.o ldiv.o udiv.o uldiv.o bcmp.o bcopy.o bzero.o \
 	ffs.o insque.o remque.o strlen.o
 

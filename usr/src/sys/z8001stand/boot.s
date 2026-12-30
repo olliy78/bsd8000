@@ -2,7 +2,8 @@
 ! physical 0 and releases the U8001, which starts from the reset vector at its beginning.  It    !
 ! moves itself above the data of the kernel, checks that a mapper is there, moves the data of    !
 ! the kernel from the staging place to 0, clears BSS, fills the mapper and jumps to `start'.     !
-! M3.3 reads no disk: the header and the kernel are already in memory (machine/bootcon.h).       !
+! The kernel comes from /unix of the root disk (load.c, linked behind this module), unless it is !
+! in memory already (machine/bootcon.h).  load.c runs at the link address, where M8KBOOT put it. !
 !                                                                                               !
 ! Up to the move the code runs at its link address 0, afterwards at BC_HOME: from then on the    !
 ! addresses of data are the link address plus BC_HOME (ldar of this assembler is wrong for a    !
@@ -12,7 +13,9 @@ $NONSEGMENTED
 #include <machine/memmap.h>
 #include <machine/bootcon.h>
 constant
+	MB_M8KC := 768
 	X	:= external
+	W	:= word
 	I	:= internal
 	G	:= global
 	L	:= label
@@ -21,12 +24,22 @@ constant
 	WV	:= wval
 	nomapln := 29
 	nokernln := 29
+X	_load	PR
+X	_edata	PR
+X	_end	PR
+G	_pcopy	L
+G	_pulse	L
+G	_stop	L
 I
 start	PR
 E
 start:
 ! the reset vector: FCW system, not segmented, no interrupts; PC = boot0 !
 WV %0000;WV %4000;WV %0000;WV boot0
+! the identification of a mutos-plus kernel at 023E: without it M8KBOOT starts no system whose !
+! root is on a GIDE drive (capability 4).  "MUTOS-PLUS BSD8000 4"                              !
+$REL $+566
+WV %4D55;WV %544F;WV %532D;WV %504C;WV %5553;WV %2042;WV %5344;WV %3830;WV %3030;WV %2034;WV %0000
 boot0:
 	ld	r0,#BC_LATCH
 	out	%0080,r0
@@ -68,6 +81,44 @@ moved:
 	ld	r3,#nomapln
 	calr	fail
 havemap:
+! is the kernel in memory already?  Else load.c reads it, at the link address !
+	ld	r0,BC_MARK
+	cp	r0,#BC_MARKVAL
+	jr	ne,fromdisk
+	ld	r0,BC_HEADER
+	cp	r0,#%E831
+	jr	ne,fromdisk
+	ld	BC_MARK,#0
+	ld	BC_BOOTDEV,#0
+	jr	loaded
+fromdisk:
+	jp	disk
+! here at the link address: clear the BSS of the boot program, read the kernel, go back !
+disk:
+	ld	r2,#_edata
+	ld	r3,#_end
+	sub	r3,r2
+	inc	r3,#1
+	srl	r3,#1
+bssl:
+	test	r3
+	jr	eq,bssdone
+	ld	@r2,#0
+	inc	r2,#2
+	dec	r3,#1
+	jr	bssl
+bssdone:
+	ld	r14,#0
+	call	_load
+	ld	BC_BOOTDEV,r2
+	ld	r2,#loaded
+	add	r2,#BC_HOME
+	jp	@r2
+loaded:
+! the registers that load.c has changed !
+	ldctl	r10,fcw
+	ld	r11,r10
+	set	r11,#15
 ! the header of the kernel !
 	ld	r0,BC_HEADER
 	cp	r0,#%E831
@@ -139,6 +190,11 @@ copied:
 	ld	r5,r2
 	inc	r5,#2
 	ldir	@r5,@r2,r3
+! the table of M8KBOOT, for the disk driver: MB_M8KC in the data of the kernel !
+	ld	r2,#BC_M8KC
+	ld	r3,#MB_M8KC
+	ld	r4,#20
+	ldir	@r3,@r2,r4
 ! the mapper: all 512 entries of context 0 are written, as the SRAM is random after power on.    !
 ! r6 pages of the base, r7 to r9 of the overlays (again), r12 the u page                          !
 	ld	r6,BC_HEADER+2
@@ -270,6 +326,8 @@ dput:
 	jr	eq,sized
 	ld	r7,#1024
 sized:
+! the boot device, while the header area is still mapped !
+	ld	r8,BC_BOOTDEV
 ! the window goes away, and the boot program's own data pages: only the kernel stays !
 	ld	r1,#3
 	ld	r3,#0
@@ -298,10 +356,42 @@ sized:
 	ld	r2,r12
 	inc	r2,#1
 	ld	r3,r7
-	ld	r4,#0
+	ld	r4,r8
 	ld	r5,r12
 	ld	r6,r13
 	jp	@r6
+
+! pcopy(seg, off, from, words): words from segment 0 to physical seg:off !
+_pcopy:
+	ld	r4,%2(r15)
+	sll	r4,#8
+	ld	r5,%4(r15)
+	ld	r3,%6(r15)
+	ld	r1,%8(r15)
+	ld	r2,#0
+	ldctl	r0,fcw
+	ldctl	r6,fcw
+	set	r6,#15
+	ldctl	fcw,r6
+	ldir	@rr4,@rr2,r1
+	ldctl	fcw,r0
+	ret
+
+! pulse(): INT-16 of the U880, "there is a message" !
+_pulse:
+	ld	r0,#BC_LATCH+16
+	out	%0080,r0
+	nop
+	nop
+	nop
+	nop
+	ld	r0,#BC_LATCH
+	out	%0080,r0
+	ret
+
+_stop:
+	halt
+	jr	_stop
 
 ! write one mapper entry: segment r1, offset r3, value r4; through the table window !
 entry_:
@@ -324,14 +414,8 @@ fail:
 	ld	%6(r4),r2
 	ld	%8(r4),r3
 	ld	%0006,r4
-	ld	r0,#BC_LATCH+%10
-	out	%0080,r0
-	nop
-	nop
-	nop
-	nop
-	ld	r0,#BC_LATCH
-	out	%0080,r0
+	ld	r2,#_pulse
+	call	@r2
 stop:
 	halt
 	jr	stop

@@ -1,0 +1,8 @@
+raw none 0
+sigaction 0
+in first 304
+interrupted overlay 1
+mapped afterwards 1
+interrupted base 0
+wrong number: signal 7
+forged number: status 0

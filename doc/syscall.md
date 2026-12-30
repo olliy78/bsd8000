@@ -41,6 +41,12 @@ _read:	sc	#3
 * **Not carried over:** `fetchi` (153, reads instruction space for the PDP-11 debugger) and `fperr` (155) are decided in M2.4; until then they
   behave as an unknown number does in PL500 (`nosys`, `pdp/trap.c`): `SIGSYS` is posted, and the call returns `EINVAL` if that signal is ignored.
 
+## 2a. Overlays
+
+`sc #255` maps the overlay in r0 (0: none) and returns the number of the one before in r0; other registers and the flags are unchanged.  A number
+the program does not have, or a program without overlays: `SIGEMT`, as for an `emt` that PL500 does not know.  The handler of a signal starts
+with the overlay that was mapped; as every function of an overlay is entered through its thunk, it need not be another one.
+
 ## 3. Signals
 
 * `sigaction` gets the address of the trampoline as an extra first argument, as in PL500.  The kernel starts the trampoline.
@@ -53,7 +59,7 @@ _read:	sc	#3
 | `sc_sp`, `sc_fp` | r15, r14 |
 | `sc_r[8]` | r0 to r7; PL500 has `sc_r1`, `sc_r0`.  The handler itself saves r8 to r13 |
 | `sc_pc`, `sc_ps` | PC, FCW |
-| `sc_ovno` | overlay number |
+| `sc_ovno` | number of the overlay that was mapped; `sigreturn` maps it again, an impossible number gives `EINVAL` |
 
 * `usr/include/signal.h` still declares PL500's `sc_r1`, `sc_r0`, which `machdep.c` of PL500 uses; the header changes together with the kernel.
   The test programs declare the structure above themselves (`tests/data/bsd/z8ctx.h`).

@@ -7,7 +7,7 @@ from bsdprog import build, check      # noqa: F401 (fixture)
 pytestmark = pytest.mark.system
 
 
-@pytest.mark.parametrize("name", ["proc", "vfork", "exec", "sig", "intr", "sigret", "pgrp", "time", "ids"])
+@pytest.mark.parametrize("name", ["proc", "vfork", "exec", "sig", "intr", "sigret", "pgrp", "time", "ids", "ovm"])
 def test_program(build, tmp_path, name):
     check(build, tmp_path, name)
 

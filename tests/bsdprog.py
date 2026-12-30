@@ -3,6 +3,8 @@ import pytest
 
 import bsdutil
 
+OVERLAYS = {"ovm": [["ova"], ["ovb"]]}      # programs with overlays: main module -> the modules of each
+
 
 @pytest.fixture(scope="module")
 def build(c1tools, tmp_path_factory):
@@ -12,7 +14,7 @@ def build(c1tools, tmp_path_factory):
 
     def program(name):
         if name not in built:
-            built[name] = builder.program(name)
+            built[name] = builder.overlaid(name, [name], OVERLAYS[name]) if name in OVERLAYS else builder.program(name)
         return built[name]
 
     return program

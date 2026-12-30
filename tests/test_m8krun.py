@@ -141,3 +141,56 @@ def test_signal_during_start(programs, tmp_path):
             except ProcessLookupError:
                 pass
             p.wait()
+
+
+INODES = """extern int errno;
+main() {
+	char c, n[20]; int i, f, bad;
+	bad = 0;
+	write(1, "r", 1);
+	read(0, &c, 1);
+	for (i = 0; i < 300; i++) {
+		sprintf(n, "t%d", i);
+		if ((f = creat(n, 0600)) >= 0) {
+			close(f);
+			f = open(n, 2);
+		}
+		if (f < 0) { bad++; printf("%s: errno %d\\n", n, errno); } else close(f);
+	}
+	printf("bad %d\\n", bad);
+	return (0);
+}
+"""
+
+
+@pytest.mark.parametrize("abi", ["mutos", "bsd"])
+def test_program_file_replaced_while_it_runs(c1tools, tmp_path, abi):
+    """the host may give the inode number of a removed program to a new file, which then was taken for the running
+    program (ETXTBSY): cpp and ld failed now and then with "cannot create temp" when a parallel test replaced them"""
+    if abi == "bsd":
+        program = build_inodes_bsd(tmp_path)
+    else:
+        (tmp_path / "i.c").write_text(INODES)
+        program = str(tmp_path / "i")
+        tc.link([tc.compile(str(tmp_path / "i.c"), str(tmp_path), c1tools).path], program, c1tools, separate=True)
+    w = tmp_path / "w"
+    w.mkdir()
+    os.rename(program, w / "i")
+    p = subprocess.Popen([tc.m8krun.program(), "--abi", abi, "-m", "/w=%s" % w, "--", "/w/i"], cwd=w,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    assert p.stdout.read(1) == b"r"
+    os.unlink(w / "i")
+    assert p.communicate(b"\n", timeout=60)[0] == b"bad 0\n" and p.returncode == 0
+
+
+def build_inodes_bsd(directory):
+    import bsdutil
+    text = INODES.replace("extern int errno;", "#include <sys/file.h>\nextern int errno;")
+    text = text.replace('sprintf(n, "t%d", i);', 'n[0] = "abcdefghij"[i / 100]; n[1] = "abcdefghij"[i / 10 % 10]; n[2] = "abcdefghij"[i % 10]; n[3] = 0;')
+    text = text.replace("creat(n, 0600)", "open(n, O_WRONLY|O_CREAT|O_TRUNC, 0600)").replace("open(n, 2)", "open(n, O_RDWR, 0)")
+    text = text.replace('printf("%s: errno %d\\n", n, errno);', "").replace('printf("bad %d\\n", bad);', 'p("bad", (long)bad);')
+    (directory / "b").mkdir()
+    b = bsdutil.Builder(directory / "b")
+    (directory / "b" / "i.c").write_text(text)
+    obj = tc.compile(str(directory / "b" / "i.c"), b.dir, b.tools).path
+    return tc.link([obj] + b.common, str(directory / "b" / "i"), b.tools, separate=True).path

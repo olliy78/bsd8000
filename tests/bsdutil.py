@@ -141,6 +141,18 @@ class Builder:
         obj = tc.compile(os.path.join(DATA, name + ".c"), self.dir, self.tools, opt=True, defines=["z8001"]).path
         return tc.link([obj] + self.common, os.path.join(self.dir, name), self.tools, separate=True).path
 
+    def overlaid(self, name, base, overlays):
+        """base object files of tests/data/bsd and one list for each overlay -> the path of the program"""
+        def obj(n):
+            return tc.compile(os.path.join(DATA, n + ".c"), self.dir, self.tools, opt=True, defines=["z8001"]).path
+
+        switch = self.compile_text("ovsw.s", HEAD % "ovsw" + function("_ovsw", ["ld\tr0,%2(SP)", "sc\t#%FF", "ld\tr2,r0", "ret"]) +
+                                   "end ovsw_\n", self.tools)
+        items = [obj(n) for n in base] + [switch]
+        for group in overlays:
+            items += ["-Z"] + [obj(n) for n in group]
+        return tc.link(items + ["-Y"] + self.common, os.path.join(self.dir, name), self.tools, separate=True).path
+
 
 def m8krun():
     """the m8krun under test.  BSD8000_M8KRUN_BSD names another one (counter-checks with a broken build), which leaves

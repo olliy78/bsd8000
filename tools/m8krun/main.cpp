@@ -105,14 +105,18 @@ void cleanup() {
     if (!private_tmp.empty()) nftw(private_tmp.c_str(), rm_one, 32, FTW_DEPTH | FTW_PHYS);
 }
 
-bool read_file(const std::string& path, std::vector<uint8_t>& out) {
+// -> the open file, nullptr if it cannot be read
+FILE* read_file(const std::string& path, struct stat& st, std::vector<uint8_t>& out) {
     FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return false;
+    if (!f) return nullptr;
+    if (fstat(fileno(f), &st) || !S_ISREG(st.st_mode)) {
+        fclose(f);
+        return nullptr;
+    }
     uint8_t buf[4096];
     size_t n;
     while ((n = fread(buf, 1, sizeof buf, f)) > 0 && out.size() < (4u << 20)) out.insert(out.end(), buf, buf + n);
-    fclose(f);
-    return true;
+    return f;
 }
 
 // load the first program: a file of the guest, else a file of the host
@@ -130,9 +134,11 @@ void load_first(const std::string& prog, const std::vector<std::string>& args, c
     }
     struct stat st;
     std::vector<uint8_t> file;
-    if (stat(prog.c_str(), &st) || !S_ISREG(st.st_mode) || !read_file(prog, file)) die("%s: not found", prog.c_str());
+    FILE* f = stat(prog.c_str(), &st) || !S_ISREG(st.st_mode) ? nullptr : read_file(prog, st, file);
+    if (!f) die("%s: not found", prog.c_str());
     const char* slash = strrchr(prog.c_str(), '/');
-    int err = load_program(file, st.st_dev, st.st_ino, false, args, env, slash ? slash + 1 : prog);
+    int err = load_program(file, st.st_dev, st.st_ino, fileno(f), args, env, slash ? slash + 1 : prog);
+    fclose(f);
     if (err) die("%s: %s", prog.c_str(), err == V_ENOEXEC ? "not a MUTOS program" : err == V_ENOMEM ? "too big" :
                  "argument list too long");
 }

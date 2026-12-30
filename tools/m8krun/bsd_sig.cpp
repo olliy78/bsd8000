@@ -108,7 +108,7 @@ void sendsig(uint16_t handler, int sig, uint32_t returnmask) {
     for (int i = 0; i < 8; i++) put16(f + 16 + 2 * i, c.r(i));
     put16(f + 32, c.pc);
     put16(f + 34, c.fcw & CONDITION);
-    put16(f + 36, 0);                                       // overlay number (overlays: not here)
+    put16(f + 36, uint16_t(P->img.curov));
     if ((n & 1) || !gwrite(n, f, FRAME)) {
         fatalsig(ILL);
         return;
@@ -126,7 +126,8 @@ void sigreturn(uint16_t scp, Ret& r) {
         return;
     }
     uint16_t ps = get16(f + 28);
-    if (ps & ~CONDITION) {
+    const unsigned ov = get16(f + 30);
+    if ((ps & ~CONDITION) || ((ov || P->img.overlays) && !set_overlay(ov))) {
         r.err = EINVAL_;
         return;
     }

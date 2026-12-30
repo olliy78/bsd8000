@@ -551,6 +551,12 @@ void print_calls() {
 void syscall(unsigned n) {
     Z8000& cpu = P->cpu;
     const uint16_t fcw = cpu.fcw;
+    if (n == 255) {                             // the emt of the PDP-11: switch the overlay
+        const uint16_t old = uint16_t(P->img.curov);
+        if (set_overlay(cpu.r(0))) cpu.setR(0, old);
+        else psignal(EMT);
+        return;
+    }
     const Call* c = n < NSYSENT ? find(n) : nullptr;
     Args a;
     Ret r;

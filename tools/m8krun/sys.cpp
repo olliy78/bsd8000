@@ -657,7 +657,9 @@ void fd_init_std() {
 // sig.c stop() and procxmt(): a traced process waits for the requests of its parent
 void ptrace_stop() {
     ProcEnt& me = P->me();
-    for (;;) {
+    // The process stays in the state "stopped" (used == 2) until a request continues it: the parent may send the next
+    // request as soon as ip_req is 0, and one that finds no stopped process is lost (ESRCH).
+    for (bool first = true;; first = false) {
         ProcEnt* parent = nullptr;
         for (auto& e : shm->proc)
             if (e.used && e.pid == me.ppid) parent = &e;
@@ -667,10 +669,12 @@ void ptrace_stop() {
         if (!parent || me.ppid == 1) guest_exit(uint16_t(sig));
         sigset_t old;
         block_signals(&old);
-        me.stopsig = uint16_t(sig);
-        me.waited = 0;
-        me.used = 2;
-        kill(parent->hostpid, SIGCHLD);
+        if (first) {
+            me.stopsig = uint16_t(sig);
+            me.waited = 0;
+            me.used = 2;
+            kill(parent->hostpid, SIGCHLD);
+        }
         while (me.ip_req.load() <= 0 && me.ppid != 1) {
             struct timespec ts = {0, 200000000};
             sigset_t open = old;
@@ -678,8 +682,8 @@ void ptrace_stop() {
         }
         sigprocmask(SIG_SETMASK, &old, nullptr);
         if (me.ppid == 1) guest_exit(uint16_t(sig));
-        me.used = 1;
         unsigned req = unsigned(me.ip_req.load());
+        if (req >= 7 && req <= 9) me.used = 1;
         uint16_t a = me.ip_addr, v = me.ip_data;
         bool ok = true;
         switch (req) {
@@ -732,19 +736,27 @@ void ptrace_stop() {
     }
 }
 
+// map overlay n (0: none)
+bool set_overlay(unsigned n) {
+    Image& im = P->img;
+    if (!im.overlays || (n && (n > 15 || !im.ovpages[n]))) return false;
+    im.curov = n;
+    image_map(im, false);
+    return true;
+}
+
 // trap.c case 6+USER
 void syscall_entry(unsigned code) {
     Z8000& c = P->cpu;
     if (!opt.em256 && (code == 0x80 || code == 0xFF)) {    // switch the overlay (text.c ovsw; BSD 8000: sc #255)
         unsigned n = c.r(0);
         Image& im = P->img;
-        if (!im.overlays || (n && (n > 15 || !im.ovpages[n]))) {
+        const uint16_t old = uint16_t(im.curov);
+        if (!set_overlay(n)) {
             psignal(S_SEG);
             return;
         }
-        c.setR(0, uint16_t(im.curov));
-        im.curov = n;
-        image_map(im, false);
+        c.setR(0, old);
         return;
     }
     unsigned n = code & 077;

@@ -225,8 +225,9 @@ bool grow(unsigned page);
 void check_warn();
 
 // exec.cpp
+bool set_overlay(unsigned n);              // false: no such overlay
 int do_exec(const std::string& path, const std::vector<std::string>& args, const std::vector<std::string>& env);
-int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, bool setid_mode,
+int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, int fd,
                  const std::vector<std::string>& args, const std::vector<std::string>& env, const std::string& name);
 int write_core();
 void make_u(uint8_t u[1024]);

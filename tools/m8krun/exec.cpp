@@ -12,7 +12,17 @@ static inline unsigned btoc(unsigned x) { return (x + 255) >> 8; }
 static inline unsigned pgup(unsigned c) { return (c + 15) & ~15u; }
 
 // Load `file` and set up the arguments.  On an error nothing of the running program is changed.
-int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, bool,
+// The descriptor of the shared text of this process, inherited by its children.  As long as it is open the host cannot
+// give the inode number to another file when the program is removed or replaced; text_busy() goes by that number.
+static int text_fd = -1;
+
+static void hold_text(int fd) {
+    int h = fd < 0 ? -1 : fcntl(fd, F_DUPFD_CLOEXEC, 100);
+    if (text_fd >= 0) close(text_fd);
+    text_fd = h;
+}
+
+int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, int fd,
                  const std::vector<std::string>& args, const std::vector<std::string>& env, const std::string& name) {
     size_t nc = 0;
     for (auto& s : args) nc += s.size() + 1;
@@ -150,6 +160,7 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
         P->me().text_dev = shared ? dev : 0;
         P->me().text_ino = shared ? ino : 0;
     }
+    hold_text(shared ? fd : -1);
 
     // the argument frame at the upper end of the data space
     uint16_t ucp = uint16_t(0 - nc - 2);
@@ -222,10 +233,10 @@ int do_exec(const std::string& path, const std::vector<std::string>& args, const
         if (r <= 0) break;
         got += size_t(r);
     }
-    close(fd);
     file.resize(got);
     std::string name = n.path.back().name;
-    int err = load_program(file, uint64_t(h.st_dev), uint64_t(h.st_ino), false, args, env, name);
+    int err = load_program(file, uint64_t(h.st_dev), uint64_t(h.st_ino), fd, args, env, name);
+    close(fd);
     if (err) return err;
     if ((st.mode & 04000) && P->euid != 0) P->euid = st.uid;
     if (st.mode & 02000) P->egid = st.gid;

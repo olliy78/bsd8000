@@ -9,11 +9,16 @@ m8krun [--abi mutos|bsd] -m /w=DIRECTORY [-m GUEST=HOST ...] [--trace[=FILE]] --
 
 ## The two interfaces
 
-* `--abi mutos` (default): MUTOS 8000, as the seed tools need it.  Formats `E707`, `E807`, `E810`, `E811`.
-* `--abi bsd`: 2.11BSD as in `syscall.md`.  Formats `E807`, `E810`, `E811` with the header of PL500.  The calls and every difference from
+* `--abi mutos` (default): MUTOS 8000, as the seed tools need it.  Formats `E707`, `E807`, `E810`, `E811`, `E830`, `E831`.
+* `--abi bsd`: 2.11BSD as in `syscall.md`.  Formats `E807`, `E810`, `E811`, `E830`, `E831` with the header of PL500;
+  `sc #255` switches the overlay.  The calls and every difference from
   PL500 are in `syscall.md`, sections 7 and 8; `--bsd-calls` prints the table.
 
 The interface is chosen for the whole tree of processes.
+
+A running program with shared text cannot be written (`ETXTBSY`).  `m8krun` knows it by device and inode number of the host and therefore keeps
+the file open: else the host may give the number of a removed or replaced program to a new file.  Until 2026-12-30 that made `cpp` and `ld`
+fail now and then with "cannot create temp" while a parallel test replaced them.
 
 ## Confinement
 

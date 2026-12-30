@@ -1,0 +1,31 @@
+{
+ "comment": "M2.2: memory map, checked by tests/test_design.py; text in doc/design.md",
+ "page": 4096,
+ "kernel_segments": [0, 5, 6, 7],
+ "segments": {"0": "kernel, base; traps and interrupts", "1": "user", "2": "network (M7)", "3": "copy window", "4": "copy window",
+              "5": "kernel overlay 1", "6": "kernel overlay 2", "7": "kernel overlay 3"},
+ "text": [["base text", 0, 10], ["overlay", 10, 16]],
+ "data": [
+  {"name": "fixed", "from": "0000", "to": "0040", "same_in": "kernel", "note": "word 0006: message address for the U880; rest zero, so that a null pointer meets no table"},
+  {"name": "mailboxes", "from": "0040", "to": "0400", "same_in": "kernel", "note": "messages, tty and floppy buffers read by the U880 with physical addresses: physical page 0"},
+  {"name": "data and bss", "from": "0400", "to": "B000", "same_in": "kernel", "note": "linker"},
+  {"name": "window 5", "from": "B000", "to": "D000", "same_in": "kernel", "note": "SEG5: buffers, inode times, name cache, mount table, messages"},
+  {"name": "window u", "from": "D000", "to": "E000", "same_in": "kernel", "note": "u page of another process"},
+  {"name": "stack reserve", "from": "E000", "to": "F000", "same_in": "kernel", "note": "invalid; second stack page if M2.3 or E5 ask for it"},
+  {"name": "u page", "from": "F000", "to": "10000", "same_in": "kernel", "note": "struct user, return stack, stack; also in segment 2"}
+ ],
+ "u_page": [
+  {"name": "struct user", "from": "F000", "to": "F400"},
+  {"name": "mapper words", "from": "F400", "to": "F440", "note": "32 words of segment 1"},
+  {"name": "overlay table of the user", "from": "F440", "to": "F490", "note": "15 pairs first click and pages, and 2 cells, for the fast path of sc #255"},
+  {"name": "kernel return stack", "from": "F490", "to": "F590", "note": "64 entries of 4 bytes"},
+  {"name": "stack", "from": "F590", "to": "10000", "note": "grows down from FFFE"}
+ ],
+ "physical": [
+  {"name": "kernel data", "from": "000000", "to": "00B000"},
+  {"name": "loader table", "from": "00EB80", "to": "00EC00", "note": "copied by the start code, then free"},
+  {"name": "kernel text", "from": "010000", "to": "02C000", "note": "10 pages base, 3 x 6 pages overlays"},
+  {"name": "u page of process 0", "from": "02C000", "to": "02D000"},
+  {"name": "coremap", "from": "02D000", "to": "end", "note": "also pages 0B to 0F after the start"}
+ ]
+}

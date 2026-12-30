@@ -27,11 +27,29 @@ def functions(seed):
 
 
 @pytest.mark.parametrize("opt", [False, True])
-@pytest.mark.parametrize("seed", [1, 2, 3, 4])
-def test_random_case_values(c1tools, tmp_path, seed, opt):
-    text, expected = functions(seed)
+@pytest.mark.parametrize("number", [1, 2, 3, 4])
+def test_random_case_values(c1tools, tmp_path, number, opt):
+    text, expected = functions(number)
     (tmp_path / "s.c").write_text(text)
     r = tc.compile(str(tmp_path / "s.c"), str(tmp_path / "o"), c1tools, opt=opt)
     out = str(tmp_path / "s")
     tc.link([r.path], out, c1tools, separate=True)
     assert tc.run_guest(out, [], str(tmp_path)) == (0, expected)
+
+
+def test_without_the_correction_the_test_fails(c1tools, tmp_path):
+    """c1 as the seed compiler builds it from the text of PL500: negative case values are never reached"""
+    old = tc.build_c1(tc.Toolset.seed(), str(tmp_path / "c1"), edits={"c11.c": [
+        ("breq((int)(((long)swp->swval & 0177777L)/tabs),", "breq((int)((unsigned)swp->swval/tabs),")]})
+    wrong = 0
+    for number in (1, 2, 3, 4):
+        text, expected = functions(number)
+        (tmp_path / "s.c").write_text(text)
+        tools = c1tools.replace(c1=old)
+        r = tc.compile(str(tmp_path / "s.c"), str(tmp_path / "o"), tools)
+        out = str(tmp_path / "s")
+        tc.link([r.path], out, tools, separate=True)
+        status, output = tc.run_guest(out, [], str(tmp_path))
+        assert status == 0
+        wrong += output != expected
+    assert wrong

@@ -158,6 +158,15 @@ static char *sccsid = "@(#)ld.c	4.7 (2.11BSD) 2026/9/21";
 #define	JPADR	0x5E00		/* jp cc,addr, cc in the low 4 bits */
 #define	PUSHIM	0x0DF9		/* push @r15,#n */
 #define	JPUNC	0x5E08		/* jp addr */
+/*
+ * -k, the kernel: overlay n is system segment n+4, the thunk is
+ *	ld r4,#function; ld r1,#segment << 8; jp kov
+ */
+#define	KTHUNKSIZ 12
+#define	KNOVL	3		/* segments 5, 6 and 7 */
+#define	KSEG(n)	(((n) + 4) << 8)
+#define	LDR4IM	0x2104		/* ld r4,#n */
+#define	LDR1IM	0x2101		/* ld r1,#n */
 #else
 #define	TPAD	077
 #endif
@@ -321,6 +330,10 @@ char	funcname[NNAMESIZE];	/* the last function of the object being read */
 u_int	funcval;		/* and its address */
 int	scanning;		/* the pass that only looks for thunks */
 int	intext;			/* load2td is on the text, not the data */
+int	kflag;			/* -k: overlays of the kernel */
+int	thsize = THUNKSIZ;	/* bytes of one thunk */
+struct	xsymbol kovsym =
+	{ "kov", N_EXT+N_UNDF, 0, 0 };
 #endif
 
 #define	NDIRS	25
@@ -484,6 +497,14 @@ char **argv;
 		case 'O':
 			Oflag++;
 			continue;
+#ifdef z8001
+		case 'k':
+			if (numov)
+				error(1, "-k: must stand before -Z");
+			kflag++;
+			thsize = KTHUNKSIZ;
+			continue;
+#endif
 		case 'Y':
 			if (inov == 0)
 				error(1, "-Y: Not in overlay");
@@ -504,7 +525,14 @@ char **argv;
 			if (!inov) {
 				tsizwas = tsize;
 				if (numov == 0) {
+#ifdef z8001
+					if (kflag)
+						cursym = kovsym;
+					else
+						cursym = ovhndlr;
+#else
 					cursym = ovhndlr;
+#endif
 					enter(lookup());
 				}
 			}
@@ -521,6 +549,13 @@ char **argv;
 				printf("ld:too many overlays, max is %d\n",NOVL);
 				error(1, (char *)NULL);
 			}
+#ifdef z8001
+			if (kflag && numov > KNOVL) {
+				printf("ld:too many overlays for -k, max is %d\n",
+					KNOVL);
+				error(1, (char *)NULL);
+			}
+#endif
 			curov++;
 			continue;
 		case 'g': /* Just ignore the debug flag */
@@ -540,6 +575,8 @@ next:
 #ifdef z8001
 	if (inov)
 		error(1, "-Z: -Y is missing");
+	if (kflag && (!iflag || !numov || rflag))
+		error(1, "-k: needs -i and overlays, without -r");
 #endif
 	endload(argc, argv);
 	exit(0);
@@ -1112,7 +1149,7 @@ middle()
 		ovscan(gargc, gargv);
 		/* the thunks follow the base text, in the order found */
 		thbase = tsize;
-		tsize = add(tsize, nthunk * THUNKSIZ, "text");
+		tsize = add(tsize, nthunk * thsize, "text");
 		for (i=0, vsym=sym2va(0); i < symindex; i++, vsym=sym2va(i)) {
 			seg = vmmapseg(&Vspace, VSEG(vsym));
 			sp = (SYMBOL *)(seg->s_cinfo + VOFF(vsym));
@@ -1122,7 +1159,7 @@ middle()
 				k = findthunk(sp->n_ovly, sp->n_value);
 				sp->sovalue = sp->n_value;
 				if (k >= 0)
-					sp->n_value = thbase + k * THUNKSIZ;
+					sp->n_value = thbase + k * thsize;
 				VMMODIFY(seg);
 			}
 		}
@@ -1264,7 +1301,7 @@ middle()
 ovroot()
 {
 	static char *names[] = { "csv", "cret", "_setjmp", "_longjmp",
-				 "ovhndlr1", 0 };
+				 "ovhndlr1", "kov", 0 };
 	register char **p;
 	register short *hp;
 	register SYMBOL *sp;
@@ -1761,7 +1798,7 @@ load2td(lp, creloc, b1, b2)
 
 				t = t + ctrel - (scanning ? 0 : ovbase);
 				k = scanning ? mkthunk(curov, t) : findthunk(curov, t);
-				t = thbase + k * THUNKSIZ;
+				t = thbase + k * thsize;
 				break;
 			}
 #endif
@@ -1842,13 +1879,30 @@ finishout()
 	if (numov) {
 		int aovhndlr[NOVL+1];
 
+#ifdef z8001
+		if (kflag)
+			aovhndlr[0] = adrof(kovsym.n_name);
+		else
+#endif
 		for (n=1; n<=numov; n++) {
 			/* Note that NOVL can be up to 15 with this */
 			ovhndlr.n_name[HNDLR_NUM] = "0123456789abcdef"[n];
 			aovhndlr[n] = adrof(ovhndlr.n_name);
 		}
 #ifdef z8001
-		for (n = 0; n < nthunk; n++) {
+		for (n = 0; kflag && n < nthunk; n++) {
+			int kthunk[KTHUNKSIZ / sizeof (int)];
+
+			kthunk[0] = LDR4IM;
+			kthunk[1] = ovbase + thunks[n].th_off;
+			kthunk[2] = LDR1IM;
+			kthunk[3] = KSEG(thunks[n].th_ovly);
+			kthunk[4] = JPUNC;
+			kthunk[5] = aovhndlr[0];
+			fwrite(kthunk, KTHUNKSIZ, 1, toutb);
+			torigin += KTHUNKSIZ;
+		}
+		for (n = 0; !kflag && n < nthunk; n++) {
 			thunk[0] = PUSHIM;	/* push @r15,#function */
 			thunk[1] = ovbase + thunks[n].th_off;
 			thunk[2] = JPUNC;	/* jp ovhndlr<ov> */

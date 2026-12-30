@@ -145,12 +145,15 @@ def random_program(rnd):
 # ---- overlays (plan M1.3, doc/object_format.md)
 
 CALL, JP, PUSH, JPUNC = 0x5F00, 0x5E00, 0x0DF9, 0x5E08
+LDR4IM, LDR1IM = 0x2104, 0x2101        # ld r4,#; ld r1,# (the thunks of ld -k)
 NOVL = 15
 
 
-def link_overlaid(groups, mode):
+def link_overlaid(groups, mode, kernel=False):
     """[(overlay number, 0 for the base; bytes of the object)] in the order of the command line, mode "i" or "n" ->
-    (magic, base text words, [words of the 15 overlays], max_ovl, data words, bss, {external name: value})"""
+    (magic, base text words, [words of the 15 overlays], max_ovl, data words, bss, {external name: value}).
+    kernel: ld -k, with the thunks of a kernel (at most 3 overlays, mode "i")"""
+    size = 12 if kernel else 8
     ovs = [ov for ov, _ in groups]
     objects = [aout.read(f) for _, f in groups]
     order, defs, common = [], {}, {}
@@ -205,7 +208,7 @@ def link_overlaid(groups, mode):
                     thunks.append(key)
 
     etext = sizes[0]                    # where the thunks begin
-    tsize = page(etext + 8 * len(thunks))
+    tsize = page(etext + size * len(thunks))
     ovbase = tsize
     ovsize = [page(n) for n in sizes[1:]]
     max_ovl = max(ovsize)
@@ -231,7 +234,7 @@ def link_overlaid(groups, mode):
         return value - len(o.text) - len(o.data) + bbase + borg[k]
 
     def thunk(ov, off):
-        return etext + 8 * thunks.index((ov, off))
+        return etext + size * thunks.index((ov, off))
 
     for name, (k, s) in defs.items():
         segment = s.type & aout.N_TYPE
@@ -274,7 +277,10 @@ def link_overlaid(groups, mode):
                 out.append(w & 0xffff)
     handlers = values
     for ov, off in thunks:
-        text[0] += [PUSH, (ovbase + off) & 0xffff, JPUNC, handlers["ovhndlr%x" % ov]]
+        if kernel:
+            text[0] += [LDR4IM, (ovbase + off) & 0xffff, LDR1IM, (ov + 4) << 8, JPUNC, handlers["kov"]]
+        else:
+            text[0] += [PUSH, (ovbase + off) & 0xffff, JPUNC, handlers["ovhndlr%x" % ov]]
     text[0] += [0] * ((tsize - 2 * len(text[0])) // 2)
     overlays = [t + [0] * ((n - 2 * len(t)) // 2) for t, n in zip(text[1:], ovsize)]
     magic = aout.A_MAGIC6 if mode == "i" else aout.A_MAGIC5
@@ -288,9 +294,15 @@ def handlers():
                                   trel=[0] * NOVL, drel=[]))
 
 
-def random_overlaid(rnd):
-    """-> [(overlay, bytes)] of a random program with 1 to 15 overlays in the order of the command line"""
-    nov = rnd.choice([1, 2, 3, 3, 5, 15])
+def kernel_handler():
+    """an object that defines kov"""
+    return aout.write(aout.Object(text=bytes(2), symbols=[aout.Symbol("kov", X | T, 0)], trel=[0], drel=[]))
+
+
+def random_overlaid(rnd, kernel=False):
+    """-> [(overlay, bytes)] of a random program with 1 to 15 overlays (kernel: 1 to 3) in the order of the command
+    line"""
+    nov = rnd.choice([1, 2, 3, 3] if kernel else [1, 2, 3, 3, 5, 15])
     ovs = [0] * rnd.randrange(3)
     for k in range(1, nov + 1):
         ovs += [k] * rnd.choice([1, 1, 2, 3])
@@ -316,6 +328,7 @@ def random_overlaid(rnd):
             symbols.append(aout.Symbol(datum[0], X | D, datum[1]))
         symbols += [aout.Symbol(n, X | U, 0) for n, owner in exported if owner != k and rnd.random() < 0.6]
         rnd.shuffle(symbols)
+        symbols = symbols or [aout.Symbol("L1", T, 0)]      # ld refuses an object without any
         own = {s.name for s in symbols if s.type != X | U}
         refs = [i for i, s in enumerate(symbols) if s.type == X | U]
         # a module may name its own global in a relocation word only as an external of -r: ld takes both
@@ -360,5 +373,5 @@ def random_overlaid(rnd):
         data, drel = words(ndata, False)
         out.append((ovs[k], aout.write(aout.Object(text=aout.pack_words(text), data=aout.pack_words(data), bss=bss,
                                                    symbols=symbols, trel=trel, drel=drel))))
-    out.insert(rnd.randrange(ovs.index(1) + 1), (0, handlers()))
+    out.insert(rnd.randrange(ovs.index(1) + 1), (0, kernel_handler() if kernel else handlers()))
     return out

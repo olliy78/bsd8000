@@ -380,8 +380,10 @@ biodone(bp)
 
 	if (bp->b_flags & B_DONE)
 		panic("dup biodone");
+#ifndef z8001		/* the U880 reaches all of memory: nothing to free */
 	if (bp->b_flags & (B_MAP|B_UBAREMAP))
 		mapfree(bp);
+#endif
 	bp->b_flags |= B_DONE;
 	if (bp->b_flags&B_ASYNC)
 		brelse(bp);

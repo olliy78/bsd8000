@@ -29,11 +29,11 @@ def arguments(groups):
     return args, files
 
 
-def compare(program, directory, groups, mode):
+def compare(program, directory, groups, mode, kernel=False):
     """link and compare with the model -> None or the difference"""
     args, files = arguments(groups)
-    r = guest(program, str(directory), "-" + mode, *args, files=files)
-    magic, text, overlays, max_ovl, data, bss, values = ldmodel.link_overlaid(groups, mode)
+    r = guest(program, str(directory), "-" + mode, *(["-k"] if kernel else []), *args, files=files)
+    magic, text, overlays, max_ovl, data, bss, values = ldmodel.link_overlaid(groups, mode, kernel)
     if r.status != 0:
         return "status %s: %s" % (r.status, r.output)
     problems = aout.check(r.directory + "/a.out")
@@ -265,3 +265,63 @@ def test_counter_check_limits(c1tools, tmp_path):
     r = guest(program, str(tmp_path / "run"), "-i", *args, files=files)
     with pytest.raises(AssertionError):
         refused(r, "base and overlay")
+
+
+# ---- the kernel: ld -k (plan M3.2)
+
+def kernel_cases():
+    rnd = random.Random(1301)
+    return [ldmodel.random_overlaid(rnd, kernel=True) for _ in range(CASES)]
+
+
+def kernel_differences(program, tmp_path, count=CASES):
+    all_cases = kernel_cases()[:count]
+    with concurrent.futures.ThreadPoolExecutor(tc.default_jobs()) as pool:
+        results = list(pool.map(lambda k: compare(program, tmp_path / str(k), all_cases[k], "i", True), range(count)))
+    return [(k, r) for k, r in enumerate(results) if r]
+
+
+def test_kernel_thunks_against_the_model(newld, tmp_path):
+    assert kernel_differences(newld, tmp_path) == []
+    thunked = sum(ldmodel.LDR4IM in ldmodel.link_overlaid(g, "i", True)[1] for g in kernel_cases())
+    assert thunked > 50, thunked
+
+
+def test_kernel_thunk_of_a_call(ld, newld, tmp_path):
+    """the twelve bytes of one thunk, spelled out: overlay 2 is segment 6"""
+    files = {"k.o": ldmodel.kernel_handler(), "a.o": obj(text=[ldmodel.CALL, 0], symbols=[sym("_f", X | U)],
+                                                         trel=[0, aout.reloc(aout.R_EXT, 0)]),
+             "f.o": text(2, "_f"), "g.o": text(2)}
+    o = ok(guest(newld, str(tmp_path / "k"), "-i", "-k", "k.o", "a.o", "-Z", "g.o", "-Z", "f.o", "-Y", files=files))
+    words = aout.words(o.text)
+    assert words[:3] == [0, ldmodel.CALL, 6]
+    assert words[3:9] == [0x2104, 0x1000, 0x2101, 0x0600, 0x5E08, 0]
+
+
+def test_kernel_wrong_use(newld, tmp_path):
+    files = {"k.o": ldmodel.kernel_handler(), "a.o": text(2, "_a"), "b.o": text(2, "_b"), "c.o": text(2, "_c"),
+             "d.o": text(2, "_d")}
+    overlays = ["-Z", "a.o", "-Y"]
+    cases = ((["-i", "-k", "k.o", "-Z", "a.o", "-Z", "b.o", "-Z", "c.o", "-Z", "d.o", "-Y"], "max is 3"),
+             (["-k", "k.o"] + overlays, "needs -i"),
+             (["-n", "-k", "k.o"] + overlays, "needs -i"),
+             (["-i", "-k", "k.o", "a.o"], "needs -i and overlays"),
+             (["-i", "-k", "-r", "k.o"] + overlays, "without -r"),
+             (["-i", "k.o", "-Z", "a.o", "-k", "-Y"], "before -Z"),
+             (["-i", "-k"] + overlays, "kov"),
+             (["-i", "-k", "-Z", "k.o", "-Y"], "kov"))
+    for n, (args, message) in enumerate(cases):
+        refused(guest(newld, str(tmp_path / str(n)), *args, files=files), message)
+
+
+KERNEL_BROKEN = {
+    "segment of the overlay off by one": ("#define\tKSEG(n)\t(((n) + 4) << 8)", "#define\tKSEG(n)\t(((n) + 5) << 8)"),
+    "thunk loads the function into r1": ("#define\tLDR4IM\t0x2104", "#define\tLDR4IM\t0x2101"),
+    "thunks of eight bytes": ("thsize = KTHUNKSIZ;", ";"),
+}
+
+
+@pytest.mark.parametrize("which", sorted(KERNEL_BROKEN))
+def test_kernel_counter_check(c1tools, tmp_path, which):
+    program = tc.build_ld(c1tools, str(tmp_path / "ld"), edits={"ld.c": [KERNEL_BROKEN[which]]})
+    assert kernel_differences(program, tmp_path / "run", 30), which

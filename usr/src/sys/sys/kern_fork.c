@@ -86,7 +86,11 @@ fork1(isvfork)
 
 out:
 #if defined(pdp11) || defined(z8001)	/* see libc/pdp/sys/fork.s */
+#ifdef z8001
+	u.u_ar0[PC] += NBPW;		/* R7 is an ordinary register here */
+#else
 	u.u_ar0[R7] += NBPW;
+#endif
 #else
 	u.u_r.r_val2 = 0;
 #endif

@@ -98,7 +98,9 @@ main()
 	ihinit();
 	bhinit();
 	binit();
-	ubinit();
+#ifndef z8001
+	ubinit();		/* UNIBUS: not on the Z8001 */
+#endif
 #ifdef QUOTA
 	QUOTAMAP();
 	qtinit();

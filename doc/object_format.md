@@ -87,7 +87,7 @@ Use and file format as in PL500: `ld -n|-i ... -Z a.o ... -Z b.o ... -Y librarie
   base live in `gen/ovtop.s`, apart from the overlay code, so that a program without overlays does not pull in `ovhndlr.s`.
 * The seed form of `setjmp`/`longjmp` in `seed/ovjmp.s` (for the tests of M1.3 on the seed libc) compares stack addresses.
 * Open for M2: a kernel with overlays needs one table for each process, in the u page.
-* `csv`, `cret`, `_setjmp`, `_longjmp` and `ovhndlr<k>` must be in the base.
+* `csv`, `cret`, `_setjmp`, `_longjmp` and `ovhndlr<k>` must be in the base (with `-k`: `kov` instead of `ovhndlr<k>`).
 
 | Limit | Value | Message |
 |---|---|---|
@@ -101,7 +101,23 @@ Use and file format as in PL500: `ld -n|-i ... -Z a.o ... -Z b.o ... -Y librarie
 | functions in one object of an overlay | 400 | `too many functions in one file` |
 | nested calls through thunks at run time | 128 | `overlay stack overflow` |
 
-`ld` needs 22,430 bytes of text, 2,544 of data and 16,764 of BSS.
+### The kernel: `ld -k` (M3.2)
+
+`ld -i -k ... -Z ...` links the kernel of the Z8001 (`design.md`, section 3).  The file format and everything above about which function gets a
+thunk, `~name`, the rounding and the place of the overlays are unchanged; only the thunk and its handler differ:
+
+| word | thunk of a function in overlay n (12 bytes) |
+|---|---|
+| `2104 aaaa` | `ld r4,#function` |
+| `2101 ss00` | `ld r1,#segment`: ss is system segment n+4 (5, 6, 7) |
+| `5E08 kkkk` | `jp kov` |
+
+The segment is the overlay, so there is no number to remember and nothing to map.  `kov` (`sys/z8001/mch_csv.s`, in the base) keeps return
+address and segment of the caller on a return stack in the u page; `_setjmp`/`_longjmp` (`mch_xxx.s`) save and restore its top.  Errors:
+`-k: must stand before -Z`, `-k: needs -i and overlays, without -r`, `too many overlays for -k, max is 3`, and `kov` undefined.  Without `-k`
+the output of `ld` is what it was (`tests/test_ld_overlay.py` against the model).
+
+`ld` of stage 2 needs 23,030 bytes of text, 2,886 of data and 14,332 of BSS (*measured*, M3.2).
 
 `tools/ovcheck.py` checks a linked program: from the functions named with `--root`/`--roots` (the interrupt level of the kernel) it follows
 calls, jumps and fall through in the base and reports every way into an overlay and every indirect call or jump (the dense `switch` of `c1`

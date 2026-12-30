@@ -1,0 +1,72 @@
+#
+#	BSD 8000: the kernel, in the form of Make.sunix: separate I and D, a base and overlays.
+#
+# A kernel overlay is a system segment (doc/design.md, section 3): the base is at most 40 KB, each
+# of the three overlays at most 24 KB.  ld -k makes their thunks.  checksys checks the limits.
+#
+H=	../h
+M=	../machine
+S=	../sys
+
+DEFS=	-DKERNEL ${OPTS} -I. -I${H} -I..
+CFLAGS=	-O ${DEFS}
+
+CPP=	/lib/cpp -P ${DEFS}
+AS=	/bin/as -u
+
+SUB=	sys z8001
+
+# scb.o MUST be loaded first: its data are the fixed area 0000 to 03FF.  param.o MUST be loaded
+# last.  csv, cret, kov, setjmp and longjmp must be in the base.
+#
+CONF=	scb.o \
+	mch_csv.o mch_vars.o mch_xxx.o mch_cstr.o conf.o ioconf.o stubs.o \
+	clock.o cons.o kern_pdp.o trap.o \
+	cdiv.o ldiv.o udiv.o uldiv.o bcmp.o bcopy.o bzero.o \
+	ffs.o insque.o remque.o strlen.o
+
+BASE=	ingreslock.o init_sysent.o kern_clock.o kern_proc.o kern_prot2.o kern_subr.o kern_synch.o \
+	quota_kern.o quota_subr.o quota_sys.o quota_ufs.o subr_prf.o subr_xxx.o sys_inode.o \
+	syscalls.o tty.o tty_conf.o tty_pty.o tty_subr.o tty_tb.o tty_tty.o ufs_bio.o ufs_fio.o \
+	vm_sched.o vm_swap.o vm_swp.o
+OV1=	init_main.o kern_acct.o kern_exec.o kern_exit.o kern_fork.o kern_mman.o kern_resource.o \
+	kern_sig.o kern_sig2.o subr_log.o subr_rmap.o sys_process.o vm_proc.o vm_text.o
+OV2=	kern_descrip.o kern_sysctl.o kern_time.o kern_xxx.o sys_generic.o sys_pipe.o \
+	ufs_disksubr.o ufs_dsort.o
+OV3=	kern_prot.o ufs_alloc.o ufs_bmap.o ufs_inode.o ufs_mount.o ufs_namei.o ufs_subr.o \
+	ufs_syscalls.o ufs_syscalls2.o vfs_vnops.o
+
+KERNOBJ=${CONF} ${BASE} ${OV1} ${OV2} ${OV3} vers.o param.o
+
+# param.o must be last!
+LD_KOBJ=${CONF} ${BASE} -Z ${OV1} -Z ${OV2} -Z ${OV3} -Y vers.o param.o
+
+all: unix
+
+unix: ${SUB} ${KERNOBJ} checksys
+	ld -X -i -k -o unix ${LD_KOBJ}
+	size unix
+	./checksys unix
+
+vers.o: vers.c
+	${CC} ${CFLAGS} -c vers.c
+
+param.o: param.c
+	${CC} ${CFLAGS} -c param.c
+
+ioconf.o: ioconf.c
+	${CC} ${CFLAGS} -c ioconf.c
+
+sys:
+	make -f Make.sys H=${H} M=${M} AS="${AS}" CPP="${CPP}" CFLAGS="${CFLAGS}" \
+	    \
+	    OBJS="${BASE} ${OV1} ${OV2} ${OV3}" all
+
+z8001:
+	make -f Make.z8001 AS="${AS}" CPP="${CPP}" CFLAGS="${CFLAGS}" all
+
+checksys: ../conf/checksys.c
+	${CC} ${CFLAGS} -o $@ ../conf/checksys.c
+
+clean:
+	rm -f unix *.o assym.h genassym checksys

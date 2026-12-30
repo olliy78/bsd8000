@@ -2,7 +2,7 @@
 """Check a program with overlays: which functions can end up in an overlay?  (plan M1.3)
 
 Code that runs at interrupt level of the kernel must not call into an overlay.  ovcheck reads the linked program
-(E830, E831; also without overlays), starts at the functions named with --root or --roots and follows calls, jumps
+(E830, E831, also a kernel linked with ld -k; also without overlays), starts at the functions named with --root or --roots and follows calls, jumps
 and fall through in the base.  It reports every way that reaches a thunk, and every call or jump through a register,
 whose target it cannot know.
 
@@ -26,6 +26,9 @@ import env      # noqa: E402
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ovcheck", "z8kflow.cpp")
 PUSH, JPUNC = 0x0DF9, 0x5E08
+# the thunk of a kernel (ld -k): ld r4,#function; ld r1,#segment; jp kov; overlay n is system segment n+4
+LDR4IM, LDR1IM = 0x2104, 0x2101
+THUNKSIZ, KTHUNKSIZ = 8, 12
 ALLOWED = ("csv",)                  # jp @r1 is its return
 
 
@@ -77,6 +80,13 @@ class Program:
         for i in range(len(words) - 3):
             if words[i] == PUSH and words[i + 2] == JPUNC and words[i + 3] in handlers:
                 self.thunks[2 * i] = (handlers[words[i + 3]], words[i + 1])
+        kov = {s.value for s in base if s.name == "kov"}
+        self.thunksize = THUNKSIZ
+        for i in range(len(words) - 5):
+            if (words[i], words[i + 2], words[i + 4]) == (LDR4IM, LDR1IM, JPUNC) and words[i + 5] in kov \
+                    and words[i + 3] & 0xff == 0 and words[i + 3] >> 8 > 4:
+                self.thunks[2 * i] = ((words[i + 3] >> 8) - 4, words[i + 1])
+                self.thunksize = KTHUNKSIZ
         self.end = min(self.thunks) if self.thunks else len(o.text)
         # where a function of the base begins: global symbols and the names of functions of C and assembler
         self.names = {}                 # address -> name
@@ -184,7 +194,7 @@ class Program:
         lines = ["magic %04x  text %d  data %d  bss %d  largest overlay %d"
                  % (o.magic, len(o.text), len(o.data), o.bss, o.max_ovl),
                  "base: functions to %04x, %d thunks, %d bytes free in its pages"
-                 % (self.end, len(self.thunks), len(o.text) - self.end - 8 * len(self.thunks))]
+                 % (self.end, len(self.thunks), len(o.text) - self.end - self.thunksize * len(self.thunks))]
         for a in self.starts:
             lines.append("  %04x %s" % (a, self.names[a]))
         for a in sorted(self.thunks):

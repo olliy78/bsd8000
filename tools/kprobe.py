@@ -4,12 +4,19 @@ GENERIC configuration, compiled with stage 1 and assembled; nothing is linked or
   python3 -I tools/kprobe.py [-O] [-j N] [FILE...]      table of sizes, messages; exit status 1 if a file fails
   python3 -I tools/kprobe.py --data 2,4,6               estimate of the kernel data space for so many users
 
+The files of sys/sys see the machine headers of the Z8001 (a temporary copy of usr/src/sys in which the link
+`machine` points to z8001, as conf/config makes it), those of sys/pdp the headers they were written for.
+
 The cpp of 2.11BSD does the preprocessing (stage 1, headers of this tree only), as cc would call it."""
 import argparse
+import atexit
 import concurrent.futures
 import glob
 import os
+import shutil
 import sys
+import tempfile
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -38,14 +45,42 @@ def toolset():
     return tc.Toolset.stage1(include=tc.include_tree())
 
 
+_staged, _staging = [], threading.Lock()
+
+
+def z8001_tree():
+    """-> the copy of usr/src/sys with machine -> z8001; one for each process, as test files run in parallel"""
+    with _staging:
+        if not _staged:
+            os.makedirs(WORK, exist_ok=True)
+            scratch = tempfile.mkdtemp(prefix="z8001-", dir=WORK)
+            atexit.register(shutil.rmtree, scratch, True)
+            top = os.path.join(scratch, "sys")
+            shutil.copytree(SYS, top, symlinks=True)
+            link = os.path.join(top, "machine")
+            os.unlink(link)
+            os.symlink("z8001", link)
+            _staged.append(top)
+    return _staged[0]
+
+
+def place(name):
+    """-> (the copy of sys that the file `name` sees, its configuration directory)"""
+    top = z8001_tree() if name.startswith("sys/") else SYS
+    return top, os.path.join(top, os.path.basename(CONFIG))
+
+
+INCLUDES = [".", "../h", ".."]           # "..": <machine/x.h>
+
+
 def preprocess(name, out, tools, defines=DEFINES):
     """`name` relative to sys, or an absolute path (a text that includes headers as a file of GENERIC would)"""
-    includes = [".", "../h"]
     if os.path.isabs(name):
         root = os.path.dirname(name)
         return tc.preprocess_tree(os.path.basename(name), out, tools, root, root, ["/s/GENERIC", "/s/h"], defines,
                                   mounts={"/s": SYS})[0]
-    return tc.preprocess_tree(os.path.join("..", name), out, tools, CONFIG, SYS, includes, defines)[0]
+    top, config = place(name)
+    return tc.preprocess_tree(os.path.join("..", name), out, tools, config, top, INCLUDES, defines)[0]
 
 
 def object_sizes(path):

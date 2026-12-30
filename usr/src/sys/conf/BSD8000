@@ -1,0 +1,88 @@
+#
+# Machine configuration file of BSD 8000: 2.11BSD on the robotron A5120.16 (U8001 = Z8001) with the
+# EM1024 MMU.  Same form as GENERIC; "Z8001 YES" makes config take its branch for this machine
+# (doc/kernel_build.md).  There are no UNIBUS devices, no network, no quotas, no pseudo terminals;
+# the drivers of the mailbox are not configured here.
+#
+# Format:
+#	name	value		comments
+#
+Z8001           YES             # BSD 8000 (Z8001 with the EM1024 MMU): no PDP-11 type, other files
+LINEHZ          50              # clock frequency of the A5120
+IDENT           BSD8000         # machine name
+MAXUSERS        6               # maxusers on machine
+BOOTDEV         NONE            # don't autoboot
+TIMEZONE        0               # kernel uses GMT by default
+PIPEDEV         makedev(5,0)    # makedev(major,0) md0a
+ROOTDEV         makedev(5,0)    # makedev(major,0) md0a
+SWAPDEV         makedev(5,1)    # makedev(major,1) md0b
+DUMPLO          512             # dump start address
+DUMPDEV         NODEV           # no dumps
+DUMPROUTINE     nulldev         # no dump routine.
+BADSECT         NO              # bad-sector forwarding
+EXTERNALITIMES  YES             # map out inode time values
+UCB_CLIST       YES             # clists moved from kernel data space
+QUOTA           NO              # dynamic file system quotas
+SOFUB_MAP       NO              # no UNIBUS
+UCB_METER       NO              # vmstat performance metering
+NBUF            32              # buffer cache, must be <= 240
+DIAGNOSTIC      NO              # misc. diagnostic loops and checks
+
+# the console is the only terminal line
+NKL             1
+LP_MAXCOL       132
+AVIVTM          NO
+CS02            NO
+PLI             NO
+
+# devices of the PDP-11 that the machine does not have
+NHK             0
+NRAC            0
+NRAD            0
+NRK             0
+NRL             0
+NRX             0
+NXPC            0
+NXPD            0
+NRAM            0
+NHT             0
+NTM             0
+NTS             0
+NTMSCP          0
+NTMS            0
+NDH             0
+NDM             0
+NDHU            0
+NDHUL           0
+NDHV            0
+NDZ             0
+NLP             0
+NETHER          0
+NPTY            0
+NDE             0
+NQE             0
+NQT             0
+NSL             0
+NSI             0
+NBR             0
+NDN             0
+NDR             0
+NEC             0
+NIL             0
+NVV             0
+NACC            0
+NIMP            0
+NCSS            0
+NDMC            0
+NEN             0
+NS              0
+NSRI            0
+NTB             0
+
+# options of the PDP-11 kernel
+INET            NO
+CHECKSTACK      NO
+ENABLE34        NO
+FPSIM           NO
+PROFILE         NO
+INGRES          NO

@@ -45,6 +45,7 @@ if mkdir ../$MACHINE; then
 fi
 
 # read in specification file
+Z8001=NO
 eval `awk '/^#/ || /^$/ || /^	/ {next} $1 != "" { printf "%s=\\"%s\\"\\n", $1, $2 }' $MACHINE`
 
 if [ ! "$MAXUSERS" ]; then
@@ -71,6 +72,8 @@ cat << EOF > $LO
 
 EOF
 
+# A description with "Z8001 YES" is a BSD 8000 kernel: no PDP-11 type, other files, no spl scripts.
+if [ "$Z8001" != YES ]; then
 case $PDP11 in
 	GENERIC)
 		KERN_NONSEP=NO
@@ -89,6 +92,7 @@ case $PDP11 in
 		echo 'use GENERIC, 44, 53, 70, 73, 83, 93, 94'
 		exit 1;;
 esac
+fi
 
 if [ $NKL -lt 1 ]; then
 	NKL=1
@@ -98,6 +102,7 @@ fi
 # makefiles, and cpu-dependent files.
 
 echo "Copying standard files to ../$MACHINE."
+if [ "$Z8001" != YES ]; then
 if [ $NEC = 0 ]; then
 	if [ $INET = YES ]; then
 		cp spl/$NETFIX ../$MACHINE/NETSPLFIX
@@ -110,6 +115,7 @@ else
 	cp spl_3com/$SPLFIX ../$MACHINE/SPLFIX
 fi
 cp boot/${BOOTDEV}boot.s ../$MACHINE/boot.s
+fi
 
 sed	-e "s/%ROOTDEV%/$ROOTDEV/" \
 	-e "s/%SWAPDEV%/$SWAPDEV/" \
@@ -267,6 +273,20 @@ fi
 
 echo "OPTS=$OPTS" > ../$MACHINE/Makefile
 
+if [ "$Z8001" = YES ]; then
+	# The machine directory of this kernel, and the makefiles.  Make.sys without the spl
+	# script: the output of the compiler goes to the assembler as it is.
+	rm -f ../machine
+	ln -s z8001 ../machine
+	sed -e 's/^	${SED} -f SPLFIX $\*\.s | ${AS} -u -o $\*\.o$/	${AS} -u -o $*.o $*.s/' \
+		< Make.sys > ../$MACHINE/Make.sys
+	cp Make.z8001 ../$MACHINE
+	cat Make.z8unix >> ../$MACHINE/Makefile
+	# no date, user, host or path of the build: two builds give the same kernel
+	cat > ../$MACHINE/vers.c << EOF
+char version[] = "2.11 BSD UNIX (BSD 8000): ${IDENT}\n";
+EOF
+else
 cp Make.sys Make.pdp Make.pdpuba ../$MACHINE
 
 if   [ $INET = YES ]; then
@@ -276,6 +296,7 @@ elif [ $KERN_NONSEP = NO ]; then
      cat Make.sunix >> ../$MACHINE/Makefile
 else
      cat Make.unix >> ../$MACHINE/Makefile
+fi
 fi
 
 # install copy of localopts.h and make it readable for applications

@@ -27,6 +27,7 @@ import ovcheck  # noqa: E402
 # what a function with a `call @r` can reach: names of tables in the data (their function pointers) and of
 # functions
 INDIRECT = {
+    "syscall": ["sysent"], "cnopen": ["linesw"], "cnclose": ["linesw"], "cnrint": ["linesw"], "cnxint": ["linesw"],
     "cnwrite": ["linesw"], "cnioctl": ["linesw"], "cnread": ["linesw"],
     "main": ["bdevsw", "cdevsw"],
     "softclock": ["schedcpu", "schedpaging", "roundrobin", "wakeup", "selwakeup", "logwakeup", "ttrstrt",
@@ -49,17 +50,12 @@ INDIRECT = {
 }
 # what the functions still to be written will call (assumed), so that the chains of the finished kernel count
 FUTURE = {
-    "syscall": ["sysent", "psignal", "postsig", "issig", "setrq", "swtch"],
-    "trap": ["grow", "psignal", "issig", "postsig", "setrq", "swtch"],
-    "clkstart": [], "cnrint": ["ttyinput", "ttymodem"], "cnxint": ["ttstart", "wakeup", "selwakeup"],
     "startup": ["mapinit"],
-    "boot": ["sync", "bflush", "printf"],
     "mdstrategy": ["biodone", "disksort"],
-    "cnstart": ["wakeup", "selwakeup", "timeout", "ttrstrt"],
 }
-# the entries of an interrupt
+# what an interrupt on top of a system call calls (intr() goes on to userret() only for an interrupted user program)
 INTERRUPTS = ["hardclock", "cnrint", "cnxint", "biodone"]
-ROOTS = ["main", "syscall", "trap", "panic"]
+ROOTS = ["main", "trapc", "panic"]
 
 
 class Module:

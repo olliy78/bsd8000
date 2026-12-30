@@ -114,7 +114,8 @@ class Kernel:
         # the objects in the order of the command line of ld
         self.link = self.top.words("LD_KOBJ")
         self.base = self.top.words("BASE")
-        self.overlays = [self.top.words("OV%d" % k) for k in (1, 2, 3)]
+        # MOVk: machine dependent modules of an overlay, compiled by Make.z8001
+        self.overlays = [self.top.words("OV%d" % k) + self.top.words("MOV%d" % k) for k in (1, 2, 3)]
         self.ldflags = None
         for line in self.top.rules.get("unix", []):
             words = self.top.expand(line).split()
@@ -125,7 +126,7 @@ class Kernel:
         # {object: directory list} by the makefile that makes it
         self.sources = {}
         sysmk = Makefile(os.path.join(build, "Make.sys"))
-        for o in self.base + [o for v in self.overlays for o in v]:
+        for o in self.base + [o for k in (1, 2, 3) for o in self.top.words("OV%d" % k)]:
             self.sources[o] = self.find(o, sysmk.words("VPATH")[0].split(":"), (".c",))
         machine = Makefile(os.path.join(build, "Make.z8001"))
         path = machine.words("VPATH")[0].split(":")
@@ -216,6 +217,21 @@ class Builder:
         tc._write_atomic(os.path.join(self.build, out), result[out], 0o755)
         return messages
 
+    def boot(self):
+        """the boot program of sys/z8001stand, as its Makefile makes it -> path of the program"""
+        directory = os.path.join(self.src, "sys", "z8001stand")
+        tmp = os.path.join(self.build, "tmp.d", "boot")
+        os.makedirs(tmp, exist_ok=True)
+        text = tc.preprocess_tree(os.path.relpath(os.path.join(directory, "boot.s"), self.build),
+                                  os.path.join(tmp, "boot.s"), self.tools, self.build, self.src, [".."], [], ["-P"])[0]
+        r = tc.compile(text, tmp, self.tools, opt=False, cache=self.cache)
+        out = os.path.join(self.build, "boot")
+        files = {"boot.o": tc._read(r.path)}
+        result, _ = tc._step("ld", self.tools.newld or self.tools.ld, ["-X", "-o", "boot", "boot.o"], files,
+                             ["boot"], self.cache, source=out, abi=self.tools.abi)
+        tc._write_atomic(out, result["boot"], 0o755)
+        return out
+
     def check(self, program="unix"):
         """checksys of the kernel -> (status, output)"""
         checksys = self.program(self.kernel.checksys, "checksys", self.kernel.opt)
@@ -243,6 +259,7 @@ def build(directory, tools=None, jobs=None, cache=tc.DEFAULT_CACHE, edits=None):
     if status:
         raise BuildError("checksys: status %s\n%s" % (status, report))
     shutil.copy(os.path.join(b.build, "unix"), out)
+    shutil.copy(b.boot(), os.path.join(directory, "boot"))
     shutil.rmtree(os.path.join(b.build, "tmp.d"), ignore_errors=True)
     return b, report, [m for m in messages if m.strip()]
 

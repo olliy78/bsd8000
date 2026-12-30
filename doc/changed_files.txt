@@ -52,6 +52,7 @@ usr/src/sys/sys/init_main.c
 usr/src/sys/sys/kern_clock.c
 usr/src/sys/sys/kern_exec.c
 usr/src/sys/sys/kern_fork.c
+usr/src/sys/sys/kern_synch.c
 usr/src/sys/sys/sys_process.c
 usr/src/sys/sys/syscalls.c
 usr/src/sys/sys/ufs_bio.c

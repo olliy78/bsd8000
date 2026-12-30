@@ -367,8 +367,12 @@ badarg:
 	 *
 	 * setregs(exdata.ex_exec.a_entry);
 	 */
+#ifdef z8001
+	setregs(exdata.ex_exec.a_entry);
+#else
 	u.u_ar0[PC] = exdata.ex_exec.a_entry & ~01;
 	u.u_fps.u_fpsr = 0;
+#endif
 
 	/*
 	 * Remember file name for accounting.

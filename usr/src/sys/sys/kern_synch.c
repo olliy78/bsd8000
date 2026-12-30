@@ -418,6 +418,9 @@ swtch()
 	if (hasmap)
 		panic("swtch hasmap");
 #endif
+#ifdef z8001
+	stkcheck();		/* the stacks of the u page */
+#endif
 #ifdef UCB_METER
 	cnt.v_swtch++;
 #endif

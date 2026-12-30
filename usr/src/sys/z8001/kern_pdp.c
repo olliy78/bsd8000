@@ -10,6 +10,17 @@
 #include "systm.h"
 #include "user.h"
 #include "proc.h"
+#include "buf.h"
+#include "kernel.h"
+#include "file.h"
+#include "inode.h"
+#include "ioctl.h"
+#include "text.h"
+#include "tty.h"
+#include "vm.h"
+#include "map.h"
+#include <sys/sysctl.h>
+#include "../machine/cpu.h"
 
 /* where the user's registers are saved, for ptrace (sys_process.c): r0 to r14, sp, pc */
 char regloc[] = {
@@ -31,6 +42,25 @@ lock()
 		u.u_procp->p_flag |= SULOCK;
 	else
 		u.u_procp->p_flag &= ~SULOCK;
+}
+
+/* machine dependent sysctl: the device of the console */
+cpu_sysctl(name, namelen, oldp, oldlenp, newp, newlen)
+	int *name;
+	u_int namelen;
+	void *oldp;
+	size_t *oldlenp;
+	void *newp;
+	size_t newlen;
+{
+	extern struct tty cons[];
+
+	if (name[0] != CPU_CONSDEV)
+		return (EOPNOTSUPP);
+	if (namelen != 1)
+		return (ENOTDIR);
+	return (sysctl_rdstruct(oldp, oldlenp, newp, &cons[0].t_dev,
+	    sizeof(cons[0].t_dev)));
 }
 
 /* call a kernel address from user mode: not on this machine */

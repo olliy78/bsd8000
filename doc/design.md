@@ -83,6 +83,9 @@ boot program, as on the PDP-11, and the U880 side stays unchanged.  The boot pro
 3. moves the data to 0000, clears BSS, writes all 512 mapper entries of context 0, switches MAPEN and PROTEN on and jumps to `start` in segment 0;
 4. passes the first free physical page, the number of pages of memory and the boot device in registers.  `start` relies on nothing else.
 
+*Measured* (M3.3): boot program and `start` have to execute `MSET`; the U880 gets the bus for a mailbox access only while MO is active
+(`mailbox.md`).
+
 ## 5. u area and stack (M2.3)
 
 | Address | Contents |

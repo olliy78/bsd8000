@@ -1,5 +1,6 @@
-! BSD 8000: setjmp and longjmp of the kernel, in the place of sys/pdp/mch_xxx.s.  The other routines of !
-! that file are stubs (stubs.c) until the packages that write them.                                     !
+! BSD 8000: in the place of sys/pdp/mch_xxx.s: setjmp and longjmp, the interrupt levels, halt, the      !
+! announcement of a message to the U880, registers for a dump.  The routines of later packages are       !
+! stubs (stubs.c).                                                                                      !
 !                                                                                                       !
 !	setjmp(label)		returns 0; longjmp(label) makes it return 1                              !
 !	label_t (h/types.h)	pc, r8 to r15, one word: segment of the caller (bits 8 to 14) and the    !
@@ -20,7 +21,10 @@ constant
 	I	:= internal
 	PR	:= procedure
 	E	:= entry
+	WV	:= wval
 X	_u	W
+X	_cpulvl	W
+X	_regsave	W
 G	_setjmp	PR
 E
 _setjmp:
@@ -73,4 +77,172 @@ lj1:
 	ldk	r2,#1
 	jp	@r7
 end _longjmp
+! Interrupt levels (doc/design.md, section 7): level 0 is latch 0 and VIE on, every level n above 0 is !
+! latch n and VIE off.  Raising: VIE off first, then the latch.  Lowering to 0: the latch first.  Each  !
+! returns the old level.  An interrupt can only come at level 0, and it leaves the level as it was.     !
+! The C names are _splN (label __splN) and splN (label _splN).                                          !
+G	__splnet	PR
+E
+__splnet:
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,#2
+	ld	r1,#%C2
+	out	%0080,r1
+	ret
+end __splnet
+G	__splsoftclock	PR
+E
+__splsoftclock:
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,#1
+	ld	r1,#%C1
+	out	%0080,r1
+	ret
+end __splsoftclock
+G	_splbio	PR
+E
+_splbio:
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,#5
+	ld	r1,#%C5
+	out	%0080,r1
+	ret
+end _splbio
+G	_spltty	PR
+E
+_spltty:
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,#5
+	ld	r1,#%C5
+	out	%0080,r1
+	ret
+end _spltty
+G	_splclock	PR
+E
+_splclock:
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,#6
+	ld	r1,#%C6
+	out	%0080,r1
+	ret
+end _splclock
+G	_splhigh	PR
+E
+_splhigh:
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,#7
+	ld	r1,#%C7
+	out	%0080,r1
+	ret
+end _splhigh
+G	__splhigh	PR
+E
+__splhigh:
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,#7
+	ld	r1,#%C7
+	out	%0080,r1
+	ret
+end __splhigh
+G	__spl0	PR
+E
+__spl0:
+	jr	_spl0
+end __spl0
+G	_spl0	PR
+E
+_spl0:
+	di	vi
+	ld	r2,_cpulvl
+	ld	r1,#%C0
+	out	%0080,r1
+	ld	_cpulvl,#0
+	ei	vi
+	ret
+end _spl0
+G	_splx	PR
+E
+_splx:
+	ld	r3,%2(r15)
+	test	r3
+	jr	eq,_spl0
+	di	vi
+	ld	r2,_cpulvl
+	ld	_cpulvl,r3
+	ld	r1,#%C0
+	or	r1,r3
+	out	%0080,r1
+	ret
+end _splx
+! announce the message whose address is at 0006: a pulse of INT-16 (bit 4 of the latch) !
+G	_intr16	PR
+E
+_intr16:
+	ld	r1,#%D0
+	or	r1,_cpulvl
+	out	%0080,r1
+	nop
+	nop
+	nop
+	nop
+	res	r1,#4
+	out	%0080,r1
+	ret
+end _intr16
+! level 0 again at the end of an interrupt; iret turns the vectored interrupt on !
+G	_setlevel0	PR
+E
+_setlevel0:
+	ld	_cpulvl,#0
+	ld	r1,#%C0
+	out	%0080,r1
+	ret
+end _setlevel0
+! wait for an interrupt: the caller has set level 0 !
+G	_waitint	PR
+E
+_waitint:
+	halt
+	ret
+end _waitint
+G	_halt	PR
+E
+_halt:
+	di	vi
+halted:
+	halt
+	jr	halted
+end _halt
+G	_noop	PR
+E
+_noop:
+	ret
+end _noop
+! r0 to r15 of the caller into regsave (dumps and panic) !
+G	_saveregs	PR
+E
+_saveregs:
+	ldm	_regsave,r0,#16
+	ret
+end _saveregs
+G	_savestate	PR
+E
+_savestate:
+	jr	_saveregs
+end _savestate
+! mapper fault word (SIN, special I/O: the assembler has no name for it) !
+G	_mapfault	PR
+E
+_mapfault:
+	WV %3B05;WV %0000
+	ld	r2,r0
+	ret
+end _mapfault
 end mch_xxx

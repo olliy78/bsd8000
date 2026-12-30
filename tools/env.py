@@ -57,6 +57,41 @@ def seed_disk():
                   "set BSD8000_SEED_DISK=<image>" % (SEED_DISK_NAME, emu))
 
 
+def mutos_file(pattern, variable, what):
+    """a file of the sister project mutos8k (read only): $variable, else ../mutos8k*/<pattern>"""
+    env = os.environ.get(variable)
+    if env:
+        if os.path.isfile(env):
+            return os.path.abspath(env)
+        raise Missing("%s=%s does not exist" % (variable, env))
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(ROOT), "mutos8k*", pattern))):
+        if os.path.isfile(path):
+            return path
+    raise Missing("%s not found as ../mutos8k*/%s; set %s=<file>" % (what, pattern, variable))
+
+
+def m8kboot():
+    """the CP/A program that loads MUTOS.SYS and starts the U880 program of MUTOS-plus"""
+    return mutos_file(os.path.join("mutos-plus", "mutos_io", "m8kboot.com"), "BSD8000_M8KBOOT", "M8KBOOT.COM")
+
+
+def boot_disks():
+    """-> (CP/A disk that starts M8KBOOT, MUTOS root disk that it wants to see), both of the emulator"""
+    base = os.path.join(emulator(), "disks", "a5120_16_MUTOS")
+    found = [os.path.join(base, n) for n in ("a5120_mutos8000_boot_cpa_k5601.hfe", "a5120_mutos8000_root_mfm.hfe")]
+    for path in found:
+        if not os.path.isfile(path):
+            raise Missing("disk %s of the emulator project not found" % path)
+    return found
+
+
+def k1520dbg():
+    path = os.path.join(emulator(), "build", "k1520dbg")
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        raise Missing("k1520dbg not found at %s; build the emulator project (in its directory: tools/dev.sh build)" % path)
+    return path
+
+
 def main():
     status = 0
     for name, find in (("emulator", emulator), ("disktool", disktool), ("seed disk", seed_disk)):

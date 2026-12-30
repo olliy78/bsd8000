@@ -1,7 +1,8 @@
-# Building the kernel (M3.2)
+# Building and starting the kernel (M3.2, M3.3)
 
-The kernel of BSD 8000 configures, compiles and links.  It does not run: everything that M3.3 to M3.5 write is a stub that calls
-`panic()` with its name.
+The kernel of BSD 8000 configures, compiles, links and starts on the emulated A5120.16 with the EM1024 and its mapper: boot program,
+start code, `main()`, the first lines of PL500 on the console, then the panic of the first function of M3.4.  Everything that M3.4 and
+M3.5 write is a stub that calls `panic()` with its name.
 
 ## How to build
 
@@ -11,7 +12,7 @@ The kernel of BSD 8000 configures, compiles and links.  It does not run: everyth
 
 `tools/kbuild.py` copies the sources it needs to `DIR/src` (the layout of `/usr/src`), runs `conf/config BSD8000` there, reads the object
 lists, options and link command from the Makefiles that `config` wrote, compiles with stage 2 of the tool chain under `m8krun`, links
-with `ld -X -i -k` and runs `checksys`.  `config` is never run in the source tree: it writes `sys/h/localopts.h`, the link `sys/machine`
+with `ld -X -i -k` and runs `checksys`.  It also assembles the boot program `DIR/boot`.  `config` is never run in the source tree: it writes `sys/h/localopts.h`, the link `sys/machine`
 and the directory of the machine.
 
 In the guest the same kernel is built with `make` in the configured directory (*measured*: `tests/test_kernel.py`, byte for byte equal;
@@ -36,20 +37,19 @@ and appends `Make.z8unix` to the Makefile.  Without it the output is that of PL5
 
 | | text in the modules | in `unix`, rounded to 4,096 | limit | free below the limit |
 |---|---|---|---|---|
-| base | 28,260 + 145 thunks of 12 bytes = 30,000 | 32,768 | 40,960 | 10,960 |
-| overlay 1 (segment 5) | 19,860 | 20,480 | 24,576 | 4,716 |
-| overlay 2 (segment 6) | 13,072 | 16,384 | 24,576 | 11,504 |
+| base | 30,990 + 159 thunks of 12 bytes = 32,898 | 36,864 | 40,960 | 8,062 |
+| overlay 1 (segment 5) | 20,644 | 24,576 | 24,576 | 3,932 |
+| overlay 2 (segment 6) | 13,570 | 16,384 | 24,576 | 11,006 |
 | overlay 3 (segment 7) | 21,712 | 24,576 | 24,576 | 2,864 |
-| data + BSS (from 0000) | 4,948 + 16,280 = 21,228 | | 45,056 | 23,828 |
+| data + BSS (from 0000) | 4,958 + 16,318 = 21,276 | | 45,056 | 23,780 |
 
-`checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS above B000.
+The boot program has 818 bytes of text.  `checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS
+above B000.
 
 ### What is still missing (*assumed*)
 
-Start, traps and system calls, copy routines, process switch and windows, the console and the disk interrupt have to be in the base or are
-called often: about 8 KB, which leaves about 3 KB of the base.  `startup`, memory devices, signal frames and the floating point emulation
-(1,968 bytes assembled, *measured* with the emulator of MUTOS-plus) can go into the overlays, about 6 KB of the 19 KB that are free there.
-The limit that needs watching is the base; modules of the base list below can move to overlays 1 and 2.
+Copy routines, process switch and windows (M3.4) and the disk (M3.5) have to be in the base or are called often; 8 KB are free there
+and 17 KB in the overlays.  The floating point emulation of MUTOS-plus is not taken over: a floating point instruction gives SIGILL.
 
 ## Which module is where
 
@@ -58,7 +58,7 @@ pointers.  `tools/kcalls.py --propose` searches (local search, fixed seed) for a
 limit of 30,000 bytes for the base and 22,000 for an overlay.  Fixed in the base: `kern_synch`, `kern_clock`, `ufs_bio`, `tty`,
 `subr_prf`, `vm_swap`, `vm_swp` and all machine dependent objects.  The result stands in `conf/Make.z8unix`.
 
-*Measured:* 87 of 1,732 call sites go through a thunk; 145 thunks.  The distribution does not follow subjects (for example
+*Measured:* 105 of 1,792 call sites go through a thunk; 159 thunks.  The distribution does not follow subjects (for example
 `init_main` is in overlay 1); it is to be recomputed when M3.3 to M3.5 have added code.
 
 ## Depth of the return stack
@@ -70,25 +70,57 @@ and a recursion counts every function of the cycle once.
 
 | chain | entries at most |
 |---|---|
-| from `main`, `syscall`, `trap`, `panic` | 23 |
-| from an interrupt (`hardclock`, console, `biodone`) | 21 |
-| sum | 44 of 64 |
+| from `main`, `trapc`, `panic` | 24 |
+| from an interrupt (`hardclock`, console, `biodone`) on top | 22 |
+| sum | 46 of 64 |
 
-This answers question 2 of `design.md`, section 8, for one interrupt.  Two interrupts nested in each other on top of the deepest system
-chain would give 65 by this bound, which is loose (the deepest paths go through `sync` and the tty tables in one large cycle); it has to
-be checked again when M3.3 fixes the interrupt priorities.  `kov` does not check for overflow.
+This answers question 2 of `design.md`, section 8: interrupts are accepted at level 0 only and every handler runs with VIE off, so one
+interrupt comes on top of a system chain.  `trapc()` checks the top of the return stack and the pattern at the bottom of the kernel stack
+(`stkcheck()`, also in `swtch()`) and panics.  *Measured* up to the panic of M3.4 on the whole machine: 310 of 2,672 bytes of kernel stack,
+5 return stack entries.
 
 ## The handler
 
 `kov` and `kovret` are in `sys/z8001/mch_csv.s`; `_setjmp` and `_longjmp` in `mch_xxx.s` keep the top of the return stack in the label.
-`u.u_kovsp` (new in `struct user`) points one past the newest entry; **the start code and the creation of processes of M3.3 must set it to
-`MM_KRETSTACK`**.  *Measured* on the board model (`tests/test_kernel_kov.py`): calls base, overlay 1, overlay 2, base and `setjmp` /
+`u.u_kovsp` (new in `struct user`) points one past the newest entry; the start code sets it to `MM_KRETSTACK` (the creation of processes of M3.4 must
+do so too).  *Measured* on the board model (`tests/test_kernel_kov.py`): calls base, overlay 1, overlay 2, base and `setjmp` /
 `longjmp` across three overlays give the right results with a vectored interrupt before every instruction, whose handler calls into
 overlay 3.  Counter-check: an entry that is filled before it is reserved is lost.
 
+## Boot and start
+
+The boot program (`sys/z8001stand/boot.s`, `DIR/boot`) is what `M8KBOOT` loads to physical 0 in place of the MUTOS kernel; the U880
+program is unchanged.  Its contract with `start` is `sys/z8001/bootcon.h`, used by both:
+
+| what | where |
+|---|---|
+| exec header and overlay header of `unix` (48 bytes) | physical EC00 |
+| base and overlays, each at a page boundary | physical 10000 on |
+| the data of the kernel | behind the text; moved to 0000, BSS cleared to B000 |
+| r2 | first free physical page |
+| r3 | pages of memory (256 or 1,024) |
+| r4 | boot device (0 in M3.3) |
+| r5 | physical page of the u page of process 0, mapped at F000 |
+
+The boot program moves itself to B000, checks the mapper (without one: message `BSD 8000: no mapper, halted`), checks the header
+(`no kernel`), writes all 512 entries of context 0, switches MAPEN and PROTEN on and jumps to `start` in segment 0.  It and `start` execute
+`MSET`: the U880 gets the bus for a mailbox access only while MO of the U8001 is active (`mailbox.md`).  In M3.3 the debugger of the test
+puts the kernel into memory; reading `/unix` is M3.5.
+
+`start` (`mch_start.s`) builds the stacks and the u page of process 0, calls `main()` and enters user mode with the program of process 1
+(`icode`).  The vectors are the first bytes of the text (`scb.s`), so the PSA pointer is 0.
+
+*Measured* (`tests/test_kernel_start.py`, the whole machine; `tests/test_kernel_mch.py`, board model): start with 1 MB and 4 MB, with
+random memory and mapper (3 seeds) and after a reset; 50 Hz within 1 percent, also with level 7 held again and again; console output and
+input; without a mapper the message.
+
+Not done in M3.3: `startup()` prints the version and the memory line and then calls the first function of M3.4 (the core and swap maps
+follow there); the loader table of `M8KBOOT` and the real time clock are not read; `boot()` can halt, not restart; `sc #255` goes through
+the full trap path to `choverlay()`, which is M3.4.
+
 ## Stubs
 
-`design/stubs.txt` names every stub with the package that replaces it (M3.3, M3.4, M3.5, M5.3), the variables they fill, and the places of
+`design/stubs.txt` names every stub with the package that replaces it (M3.4, M3.5, M5.3), the variables they fill, and the places of
 `sys/sys` that compile but do nothing useful before M3.4 (user addresses, mapping registers, the window of segment 5).
 `tests/test_stubs.py` keeps the list equal to `stubs.c` and checks that nothing of `design/pdp_functions.txt` marked keep or rewrite is
 lost.

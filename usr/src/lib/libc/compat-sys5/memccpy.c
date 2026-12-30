@@ -18,7 +18,11 @@ memccpy(t, f, c, n)
 	register c, n;
 {
 	while (--n >= 0)
+#ifdef z8001
+		if (((*t++ = *f++) & 0377) == (c & 0377))
+#else
 		if ((*t++ = *f++) == c)
+#endif
 			return (t);
 	return (0);
 }

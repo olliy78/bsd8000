@@ -4,6 +4,7 @@
   python3 -I tools/tc.py cpp|c0|c1|c2                      build cpp, c0, c1 or c2 of 2.11BSD with the seed tools
                                                            (stage 1), print its path
   python3 -I tools/tc.py as|ld|nm|ar|ranlib|size|strip     build the assembler or object file tool (stage 1), print its path
+  python3 -I tools/tc.py libc                              build the libc of 2.11BSD, print the path of libc.a
   python3 -I tools/tc.py cc [-O] [-S|-c|-E] [-i] [-D X] [-I DIR] [-o OUT] [--c0 FILE] [--stage1] FILE...
 
 Exit status 0; 1 for an error of a pass; 77 when the emulator project or the seed disk is missing.
@@ -16,7 +17,7 @@ The passes and their command lines
        -u: plain char is unsigned; -P: profiling; -w: no warnings; -V: accepted and ignored.  Messages go to stderr as
        "file:line: text"; the exit status is 1 after an error.  c0 creates /tmp/proto.* for prototypes.
   c1   c1 TEMP1 TEMP2 OUT.s
-       Our c1 (stage 1) calls run-time routines of usr/src/lib/libc/z8001/gen, which link() adds (libz.a).  Names
+       Our c1 (stage 1) calls run-time routines of usr/src/lib/libc/z8001/crt, which link() adds (libz.a).  Names
        have up to 32 characters ("_" included); the seed as keeps 8, name_collisions() reports those that become equal.
   c2   c2 [-n] IN.s OUT.s                  optimizer (-O); -n: statistics on stderr
   as   as -u -o OUT.o IN.s             stage1(): the as of BSD 8000 (build_as); stage1(newas=False): the seed one
@@ -27,6 +28,7 @@ The passes and their command lines
 As a module
   Seed().directory()                    the unpacked seed tools
   Toolset.seed() / Toolset.stage1()     the set of passes in use; .replace(c0=path) swaps one pass
+  Toolset.bsd()                         stage 1 linking with the libc of 2.11BSD (build_libc), for m8krun --abi bsd
   compile(source, outdir, tools, ...)   -> Result;  compile_many() in parallel;  link();  build_c0()
   ToolError(passname, status, output)   every failure of a pass
 
@@ -70,7 +72,12 @@ C0_MODULES = ("c00.c", "c01.c", "c02.c", "c03.c", "c04.c", "c05.c", "ansi.c")
 C1DIR = os.path.join(CCOM, "z8001")    # the machine dependent files of c1
 C2DIR = os.path.join(env.ROOT, "usr", "src", "lib", "c2")
 C2_MODULES = ("c20.c", "z8001/c21.c", "z8001/c22.c")       # of C2DIR, compiled with -Dz8001
-HELPERS = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "z8001", "gen")
+Z8001LIB = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "z8001")
+HELPERS = os.path.join(Z8001LIB, "crt")          # the arithmetic of c1 and csv, cret
+# the rest of libz.a (stage 1 on the seed libc): overlay run time and fltused, which the real libc has in pfcom.o; the
+# order matters for the seed ld: ovtop behind the module that uses it
+HELPERS_MORE = (os.path.join(Z8001LIB, "gen", "ovhndlr.s"), os.path.join(Z8001LIB, "gen", "ovtop.s"),
+                os.path.join(Z8001LIB, "seed", "fltused.s"))
 AR_MAGIC = b"\xff\x65"         # 0177545
 CPPDIR = os.path.join(env.ROOT, "usr", "src", "lib", "cpp")
 INCLUDE = os.path.join(env.ROOT, "usr", "include")       # headers of this tree
@@ -90,6 +97,9 @@ CPP_MODULES = ("lib/cpp/cpp.c", "lib/cpp/cpc.c", "lib/cpp/token.c", "usr.lib/lib
                "lib/cpp/z8001/compat.c")
 C1_MODULES = ("c10.c", "c11.c", "c12.c", "c13.c")          # of CCOM, compiled with -Dz8001
 C1_Z8001 = ("c10.c", "c11.c", "c13.c", "c14.c")            # of C1DIR
+# c1 converts floating constants with atof: the one of the libc of BSD 8000, exact for IEEE doubles (the seed one traps on
+# DBL_MAX and is inexact)
+C1_ATOF = os.path.join(env.ROOT, "usr", "src", "lib", "libc", "z8001", "gen", "atof.c")
 C1_NO_OPT = ()              # modules ("c12.c", "z8001/c10.c") that are not optimised
 TOOLS_NO_OPT = ("bin/as/z8001/as_y.c", "bin/as/z8001/as_tab.c")     # modules of TOOLS that c2 cannot hold
 TIMEOUT = 900               # seconds for one pass
@@ -277,6 +287,14 @@ class Toolset:
                 t = t.replace(helpers=build_helpers(t, os.path.join(WORK, "stage1", "helpers")))
             t = t.replace(newld=ld)
         return t.replace(include=include or t.include)
+
+    @classmethod
+    def bsd(cls, tools=None, outdir=None, **kw):
+        """stage 1 with the headers of this tree, linking with crt0 and libc.a of 2.11BSD (build_libc): the programs
+        run under m8krun --abi bsd"""
+        t = tools or cls.stage1(include=include_tree())
+        lib = build_libc(t, outdir, **kw)
+        return t.replace(crt0=lib.crt0, libc=lib.libc, helpers=None)
 
     def replace(self, **kw):
         return dataclasses.replace(self, **kw)
@@ -832,11 +850,11 @@ def archive(members):
 
 
 def build_helpers(tools=None, outdir=None, cache=DEFAULT_CACHE, edits=None):
-    """the run-time routines of our c1 (usr/src/lib/libc/z8001/gen) as an archive -> path of outdir/libz.a.  `edits`
+    """the run-time routines of our c1 (usr/src/lib/libc/z8001/crt, and HELPERS_MORE) as an archive -> path of outdir/libz.a.  `edits`
     maps a file name to [(old, new)] changes of the copy that is assembled (for the counter-checks of the tests)."""
     tools = tools or Toolset.seed()
     outdir = outdir or os.path.join(WORK, "stage1")
-    sources = sorted(os.path.join(HELPERS, n) for n in os.listdir(HELPERS) if n.endswith(".s"))
+    sources = sorted(os.path.join(HELPERS, n) for n in os.listdir(HELPERS) if n.endswith(".s")) + list(HELPERS_MORE)
     unknown = set(edits or {}) - {os.path.basename(s) for s in sources}
     if unknown:
         raise ToolError("driver", None, "no helper source %s" % sorted(unknown), HELPERS)
@@ -854,6 +872,250 @@ def build_helpers(tools=None, outdir=None, cache=DEFAULT_CACHE, edits=None):
     return out
 
 
+# ---- the libc of 2.11BSD for the Z8001 (plan M1.6), doc/libc.md
+
+# the machine of the libc: lib/libc/z8001 stands where lib/libc/pdp stands on the PDP-11
+MACHINE = "z8001"
+# ALL of lib/libc/Makefile (in its order), then the host lookup of HOSTLOOKUP=named
+LIBC_PARTS = ("gen", "inet", "net", "ns", "stdio", "stdlib", "string", MACHINE, "compat-4.1", "compat-sys5",
+              "compat-43", "net/named")
+MACHINE_PARTS = ("crt", "gen", "net", "sys")        # ${MACHINE} of the Makefile; csu is linked ahead, not a member
+# "ar ma POSITION libc.a FILE": move FILE behind POSITION (lib/libc/Makefile: findfp, exit, fakcu; pfcom, vfprintf,
+# fpfcom).  vfscanf and its empty fsfloat stand between pfcom and vfprintf, so that a program with floating point has
+# __sfloat of pfcom.o before the empty one is looked at.
+LIBC_MOVES = (("findfp.o", "exit.o"), ("exit.o", "fakcu.o"), ("pfcom.o", "vfscanf.o"), ("vfscanf.o", "fsfloat.o"),
+              ("fsfloat.o", "vfprintf.o"), ("vfprintf.o", "fpfcom.o"))
+
+
+def makefile_objects(path, variable="OBJS"):
+    """the objects (without ".o") that `variable` of a Makefile names, ${OTHER} expanded"""
+    with open(path, encoding="latin-1") as f:
+        text = f.read().replace("\\\n", " ")
+    values = dict(re.findall(r"(?m)^([A-Z0-9_]+)[ \t]*=[ \t]*(.*)$", text))
+
+    def expand(v, seen=()):
+        return re.sub(r"\$\{(\w+)\}", lambda m: expand(values[m.group(1)], seen) if m.group(1) not in seen else "",
+                      v)
+
+    return [w[:-2] for w in expand(values.get(variable, "")).split() if w.endswith(".o")]
+
+
+def syscall_numbers():
+    """{name: number} of <syscall.h>"""
+    with open(os.path.join(INCLUDE, "syscall.h"), encoding="latin-1") as f:
+        return {m.group(1): int(m.group(2)) for m in re.finditer(r"(?m)^#define\s+SYS_(\w+)\s+(\d+)", f.read())}
+
+
+# what follows the call: NORM and LONG return r2 (rr2) with C set on an error, ERROR always fails, NOERROR never
+STUB_EXIT = {"norm": ("jp\tc,x_error", "ret"), "error": ("jp\tx_error",), "noerror": ("ret",)}
+STUB_KINDS = (("NORM1", "norm"), ("NORM2", "norm"), ("SIGRET", "norm"), ("LONG", "norm"), ("ERROR", "error"),
+              ("NOERROR", "noerror"))
+
+
+def syscall_stubs():
+    """[(name, assembler text)] of the stubs that are not written by hand (lib/libc/z8001/sys/Makefile)"""
+    makefile = os.path.join(Z8001LIB, "sys", "Makefile")
+    numbers = syscall_numbers()
+    out = []
+    for variable, kind in STUB_KINDS:
+        for name in makefile_objects(makefile, variable):
+            if name not in numbers:
+                raise ToolError("libc", None, "no SYS_%s in syscall.h" % name, makefile)
+            c = "_" + name
+            external = "X\tx_error\tPR\n" if kind != "noerror" else ""
+            body = "".join("\t%s\n" % line for line in ("sc\t#%%%X" % numbers[name],) + STUB_EXIT[kind])
+            out.append((name, "! SYSCALL(%s,%s) !\n%s_ module\n$NONSEGMENTED\nconstant\n\tG\t:= global\n\tE\t:= entry\n"
+                        "\tPR\t:= procedure\n\tX\t:= external\n%sG\t%s\tPR\nE\n%s:\n%send %s\nend %s_\n"
+                        % (name, kind, name, external, c, c, body, c, name)))
+    return out
+
+
+def libc_sources():
+    """-> [(member name without ".o", part, source path or None for a generated stub, assembler text of a stub)] in the
+    order of LIBC_PARTS and their Makefiles.  A file of lib/libc/z8001 stands for the one of the same name."""
+    out = []
+
+    def find(dirs, name):
+        for d in dirs:
+            for suffix in (".c", ".s"):
+                path = os.path.join(LIBC, d, name + suffix)
+                if suffix == ".s" and d.startswith("pdp"):
+                    continue
+                if os.path.isfile(path):
+                    return path
+        raise ToolError("libc", None, "no source for %s.o" % name, os.path.join(LIBC, dirs[-1]))
+
+    stubs = dict(syscall_stubs())
+    for part in LIBC_PARTS:
+        if part == MACHINE:
+            for sub in MACHINE_PARTS:
+                makefile = os.path.join(Z8001LIB, sub, "Makefile")
+                if sub == "sys":
+                    names = makefile_objects(makefile, "PDPOBJS") + list(stubs)
+                else:
+                    names = makefile_objects(makefile)
+                dirs = [MACHINE + "/" + sub]
+                if sub == "gen":
+                    dirs += ["gen", "pdp/gen", "compat-sys5"]
+                for n in names:
+                    if sub == "sys" and n in stubs:
+                        out.append((n, MACHINE + "/sys", None, stubs[n]))
+                    else:
+                        out.append((n, MACHINE + "/" + sub, find(dirs, n), None))
+            continue
+        names = makefile_objects(os.path.join(LIBC, part, "Makefile"))
+        own = os.path.join(Z8001LIB, part, "Makefile")
+        if part not in MACHINE_PARTS and os.path.isfile(own):
+            names += [n for n in makefile_objects(own) if n not in names]
+        for n in names:
+            out.append((n, part, find([MACHINE + "/" + part, part], n), None))
+    # net/Makefile names rcmd.o twice: a member is there once.  The same name from two directories would be an error.
+    unique, seen = [], {}
+    for item in out:
+        name, part = item[0], item[1]
+        if name not in seen:
+            seen[name] = part
+            unique.append(item)
+        elif seen[name] != part:
+            raise ToolError("libc", None, "%s.o twice: %s and %s" % (name, seen[name], part), item[2])
+    return unique
+
+
+def lorder(members):
+    """[(name, object bytes)] -> the same ordered as "lorder | tsort" orders them: a member stands before those that
+    define what it uses (as far as there is no cycle); else the order given"""
+    info = []
+    for name, data in members:
+        o = aout.read(data)
+        refs = {s.name for s in o.symbols if s.type == aout.N_EXT | aout.N_UNDF and not s.value}
+        info.append((name, data, refs, set(aout.defined(data))))
+    definer = {}
+    for k, (_, _, _, defs) in enumerate(info):
+        for d in defs:
+            definer.setdefault(d, k)
+    graph = [sorted({definer[r] for r in refs if r in definer and definer[r] != k})
+             for k, (_, _, refs, _) in enumerate(info)]
+    # strongly connected components (Tarjan, without recursion); they come out definers first
+    index, low, stack, on, order, counter = {}, {}, [], set(), [], 0
+    for root in range(len(info)):
+        if root in index:
+            continue
+        work = [(root, 0)]
+        while work:
+            v, i = work.pop()
+            if i == 0:
+                index[v] = low[v] = counter
+                counter += 1
+                stack.append(v)
+                on.add(v)
+            for j in range(i, len(graph[v])):
+                w = graph[v][j]
+                if w not in index:
+                    work.append((v, j + 1))
+                    work.append((w, 0))
+                    break
+                if w in on:
+                    low[v] = min(low[v], index[w])
+            else:
+                if low[v] == index[v]:
+                    group = []
+                    while True:
+                        w = stack.pop()
+                        on.discard(w)
+                        group.append(w)
+                        if w == v:
+                            break
+                    order.append(sorted(group))
+                if work:
+                    u = work[-1][0]
+                    low[u] = min(low[u], low[v])
+    return [members[k] for group in reversed(order) for k in group]
+
+
+def move_behind(members, position, name):
+    """"ar ma position archive name" on a [(name, data)]"""
+    out = [m for m in members if m[0] != name]
+    moved = [m for m in members if m[0] == name]
+    if not moved:
+        raise ToolError("libc", None, "no member " + name)
+    at = [m[0] for m in out].index(position)
+    return out[:at + 1] + moved + out[at + 1:]
+
+
+@dataclasses.dataclass
+class Libc:
+    crt0: str
+    libc: str
+    members: list       # [(member name, object path)] in the order of the archive
+    mcrt0: str = None   # the run-time start of "cc -p" instead of crt0
+
+
+def build_libc(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE, leave_out=()):
+    """the libc of 2.11BSD for the Z8001 -> Libc(crt0.o, libc.a).  `tools`: stage 1 with the headers of this tree
+    (default).  `edits` maps a source path relative to lib/libc ("stdio/vfprintf.c", "z8001/sys/fork.s") to
+    [(old, new)] changes of the copy that is compiled (counter-checks of the tests); `leave_out` names members."""
+    tools = tools or Toolset.stage1(include=include_tree())
+    outdir = outdir or os.path.join(WORK, "stage1", "libc")
+    changes = dict(edits or {})
+    for name, c in changes.items():
+        _edit({name: _read(os.path.join(LIBC, name))}, {name: c})       # fail at once
+
+    def one(part, name, path, stub):
+        where = os.path.join(outdir, "obj", part)
+        if stub is not None:
+            path = os.path.join(outdir, "stubs", name + ".s")
+            _write_atomic(path, stub.encode("ascii"))
+        rel = os.path.relpath(path, LIBC)
+        if rel in changes:
+            text = {rel: _read(path)}
+            _edit(text, {rel: changes[rel]})
+            path = os.path.join(outdir, "edit", rel)
+            _write_atomic(path, text[rel])
+            origin = os.path.join(LIBC, os.path.dirname(rel))
+            for n in os.listdir(origin):        # headers beside it
+                if n.endswith(".h"):
+                    _write_atomic(os.path.join(os.path.dirname(path), n), _read(os.path.join(origin, n)))
+        includes = [os.path.join(LIBC, "stdio")] if part == MACHINE + "/stdio" or rel.startswith("z8001/stdio") else []
+        return compile(path, where, tools, opt=opt, defines=[] if path.endswith(".s") else ["z8001"],
+                       includes=includes, cache=cache).path
+
+    sources = libc_sources()
+    with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
+        objects = list(pool.map(lambda i: (i[0], one(i[1], i[0], i[2], i[3])), sources))
+    paths = dict(objects)
+    # pfcom.o of the real floating point printing also defines fltused, and holds that of scanf
+    extra = [one("stdio", "fltused", os.path.join(Z8001LIB, "stdio", "fltused.s"), None),
+             one("stdio", "sfloat", os.path.join(Z8001LIB, "stdio", "sfloat.c"), None)]
+    files = {"pfcom.o": _read(paths["pfcom"]), "fltused.o": _read(extra[0]), "sfloat.o": _read(extra[1])}
+    merged, messages = _step("ld", tools.newld or tools.ld, ["-r", "-o", "a.out", "pfcom.o", "fltused.o", "sfloat.o"],
+                             files, ["a.out"], cache, source="pfcom.o")
+    if "ndefined" in messages:
+        raise ToolError("ld", 0, messages, "pfcom.o")
+    paths["pfcom"] = os.path.join(outdir, "obj", "stdio", "pfcom-all.o")
+    _write_atomic(paths["pfcom"], merged["a.out"])
+    members = [(n + ".o", paths[n]) for n, _ in objects if n + ".o" not in leave_out]
+    data = lorder([(n, _read(p)) for n, p in members])
+    present = {n for n, _ in data}
+    for position, name in LIBC_MOVES:
+        if position in present and name in present:
+            data = move_behind(data, position, name)
+    archive_ = aout.write_archive([aout.Member(n, d) for n, d in data], ranlib=True)
+    lib = os.path.join(outdir, "libc.a")
+    _write_atomic(lib, archive_)
+    crt0 = compile(os.path.join(Z8001LIB, "csu", "crt0.s"), os.path.join(outdir, "obj", "csu"), tools, cache=cache).path
+    # the run-time start of "cc -p": mcrt0.s, mcount.s and mon.c in one relocatable object (pdp/csu/Makefile)
+    csu = os.path.join(outdir, "obj", "csu")
+    parts = [compile(os.path.join(Z8001LIB, "csu", n), csu, tools, cache=cache, opt=opt and n.endswith(".c"),
+                     defines=["z8001"] if n.endswith(".c") else []).path for n in ("mcrt0.s", "mcount.s", "mon.c")]
+    files = {os.path.basename(p): _read(p) for p in parts}
+    merged, messages = _step("ld", tools.newld or tools.ld, ["-r", "-o", "a.out"] + list(files), files, ["a.out"], cache,
+                             source="mcrt0.o")
+    mcrt0 = os.path.join(outdir, "mcrt0.o")
+    _write_atomic(mcrt0, merged["a.out"])
+    order = dict(members)
+    return Libc(crt0, lib, [(n, order[n]) for n, _ in data], mcrt0)
+
+
 def build_c1(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEFAULT_CACHE):
     """c1 for the Z8001 (usr/src/lib/ccom: the PL500 files with -Dz8001 and those in z8001/) compiled with `tools`
     (default: seed) and linked with separate I and D -> path of outdir/c1.  `edits` maps a file name relative to ccom
@@ -864,6 +1126,7 @@ def build_c1(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEF
     changes = bootstrap_edits(tools, C1_BOOTSTRAP_EDITS)
     for n, v in (edits or {}).items():
         changes.setdefault(n, []).extend(v)
+    changes_atof = {"atof.c": changes.pop("atof.c")} if "atof.c" in changes else None
     for name, c in changes.items():
         path = os.path.join(CCOM, name)
         _edit({name: _read(path)}, {name: c})       # fail at once, also for a file that is not a module
@@ -885,6 +1148,7 @@ def build_c1(tools=None, outdir=None, edits=None, jobs=None, opt=True, cache=DEF
     with concurrent.futures.ThreadPoolExecutor(jobs or default_jobs()) as pool:
         results = list(pool.map(module, names))
     results.append(compile(generated, objects, tools, cache=cache))
+    results.append(compile(C1_ATOF, os.path.join(objects, "libc"), tools, opt=opt, edits=changes_atof, cache=cache))
     out = os.path.join(outdir, "c1")
     link([r.path for r in results], out, tools, separate=True, cache=cache)
     return out
@@ -921,6 +1185,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="tc.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("seed")
+    p = sub.add_parser("libc")
+    p.add_argument("-j", type=int, dest="jobs")
     for name in TOOLS:
         p = sub.add_parser(name)
         p.add_argument("-j", type=int, dest="jobs")
@@ -944,6 +1210,10 @@ def main(argv=None):
     try:
         if a.cmd == "seed":
             print(Seed().directory())
+        elif a.cmd == "libc":
+            lib = build_libc(jobs=a.jobs)
+            print(lib.libc)
+            print("libc: %d members, %d bytes" % (len(lib.members), os.path.getsize(lib.libc)), file=sys.stderr)
         elif a.cmd in TOOLS:
             path = build_tool(a.cmd, jobs=a.jobs)
             print(path)

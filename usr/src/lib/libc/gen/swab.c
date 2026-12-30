@@ -11,7 +11,7 @@ swab(from, to, n)
 	register char *from, *to;
 	register int n;
 {
-#ifdef pdp11
+#if defined(pdp11) || defined(z8001)
 	register int temp;
 #else !pdp11
 	register unsigned long temp;

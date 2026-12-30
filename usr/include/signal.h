@@ -126,8 +126,12 @@ struct	sigcontext {
 	long	sc_mask;		/* signal mask to restore */
 	int	sc_sp;			/* sp to restore */
 	int	sc_fp;			/* fp to restore */
+#ifdef z8001
+	int	sc_r[8];		/* r0 to r7 to restore (doc/syscall.md) */
+#else
 	int	sc_r1;			/* r1 to restore */
 	int	sc_r0;			/* r0 to restore */
+#endif
 	int	sc_pc;			/* pc to restore */
 	int	sc_ps;			/* psl to restore */
 	int	sc_ovno			/* overlay to restore */

@@ -26,10 +26,19 @@ __pfcom(int ch, struct prinfo *pi)
 	double d;
 	char *fbeg;
 	register char *fend, *dbeg;
+#ifdef z8001
+	/* their addresses are taken: not in registers (we have six of them) */
+	register int nd, m, falt;
+	int decpt, sign;
+#else
 	register int nd, decpt, sign, m, falt;
+#endif
 
 /* hack to ensure pfcom only get included if floating point used */
+#ifndef z8001
 asm(".globl  fltused ; fltused:");
+#endif
+/* z8001: fltused is z8001/stdio/fltused.s, merged into this object with ld -r */
 
 	d = va_arg(*pi->app, double);
 
@@ -159,7 +168,11 @@ asm(".globl  fltused ; fltused:");
 
 			while (nd-- > 0)
 				*--dbeg = *--fend;
+#ifdef z8001
+			if (dbeg != pi->bend-4 - (decpt >= 100) || falt)
+#else
 			if (dbeg != pi->bend-4 || falt)
+#endif
 				*--dbeg = '.';
 			*--dbeg = *--fend;
 		}
@@ -189,6 +202,15 @@ divput(register char *dbeg, register int *decpt)
 		m = '-', *decpt = -*decpt;
 
 	*--dbeg = (*decpt % 10) + '0';
+#ifdef z8001
+	/* IEEE exponents have up to three digits */
+	if (*decpt >= 100) {
+		*--dbeg = (*decpt/10 % 10) + '0';
+		*--dbeg = (*decpt/100) + '0';
+		*--dbeg = m;
+		return dbeg;
+	}
+#endif
 	*--dbeg = (*decpt/10) + '0';
 	*--dbeg = m;
 	return dbeg;

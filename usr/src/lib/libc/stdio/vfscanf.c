@@ -627,6 +627,14 @@ literal:
 				}
 				(void) ungetc(c, fp);
 			}
+#ifdef z8001
+			/* a module of its own: no floating point here (z8001/stdio/sfloat.c) */
+			if ((flags & SUPPRESS) == 0) {
+				*p = 0;
+				__sfloat(buf, va_arg(ap, char *), flags & LONG);
+				nassigned++;
+			}
+#else
 			if ((flags & SUPPRESS) == 0) {
 				double res;
 
@@ -638,6 +646,7 @@ literal:
 					*va_arg(ap, float *) = res;
 				nassigned++;
 			}
+#endif
 			nread += p - buf;
 			break;
 #endif /* FLOATING_POINT */

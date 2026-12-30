@@ -1,0 +1,32 @@
+# Symbols and objects of the PL500 libc that the libc of the Z8001 does not have: name reason
+# (tests/test_libc_objects.py)
+ldfps		loads the floating point status register of the PDP-11; there is none on the Z8001 (object ldfps.o too)
+_ldfps		loads the floating point status register of the PDP-11; there is none on the Z8001
+ldfps.o		loads the floating point status register of the PDP-11; there is none on the Z8001
+aldiv		PDP-11 compiler helper; the compiler of the Z8001 calls _aldiv (doc/ccom.md)
+almul		PDP-11 compiler helper; the compiler of the Z8001 calls _almul (doc/ccom.md)
+alrem		PDP-11 compiler helper; the compiler of the Z8001 calls _alrem (doc/ccom.md)
+ldiv		PDP-11 compiler helper; the compiler of the Z8001 calls _ldiv (doc/ccom.md)
+lmul		PDP-11 compiler helper; the compiler of the Z8001 calls _lmul (doc/ccom.md)
+lrem		PDP-11 compiler helper; the compiler of the Z8001 calls _lrem (doc/ccom.md)
+udiv		PDP-11 compiler helper; the compiler of the Z8001 calls _udiv (doc/ccom.md)
+urem		PDP-11 compiler helper; the compiler of the Z8001 calls _urem (doc/ccom.md)
+uldiv		PDP-11 compiler helper; the compiler of the Z8001 calls _uldiv (doc/ccom.md)
+ulrem		PDP-11 compiler helper; the compiler of the Z8001 calls _ulrem (doc/ccom.md)
+ualdiv		PDP-11 compiler helper; the compiler of the Z8001 calls _ualdiv (doc/ccom.md)
+ualrem		PDP-11 compiler helper; the compiler of the Z8001 calls _ualrem (doc/ccom.md)
+ultof		PDP-11 compiler helper; the compiler of the Z8001 calls _ultof (doc/ccom.md)
+ulsh		PDP-11 compiler helper for shifts; the compiler of the Z8001 shifts inline
+_ulsh		PDP-11 compiler helper for shifts; the compiler of the Z8001 shifts inline
+ualsh		PDP-11 compiler helper for shifts; the compiler of the Z8001 shifts inline
+_ualsh		PDP-11 compiler helper for shifts; the compiler of the Z8001 shifts inline
+l2f		label inside the PDP-11 helpers _ulsh, uldiv and ulrem (floating point registers)
+l6f		label inside the PDP-11 helpers _ulsh, uldiv and ulrem (floating point registers)
+__ovno		number of the mapped overlay kept by the PDP-11 linker's thunks; ovhndlr.s asks the system (sc #255)
+aldiv.o		object of the PDP-11: see the symbol aldiv above
+almul.o		object of the PDP-11: see the symbol almul above
+alrem.o		object of the PDP-11: see the symbol alrem above
+lmul.o		object of the PDP-11: see the symbol lmul above
+lrem.o		object of the PDP-11: see the symbol lrem above
+ulrem.o		object of the PDP-11: see the symbol ulrem above
+ulsh.o		object of the PDP-11: see the symbol ulsh above

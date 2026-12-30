@@ -14,5 +14,11 @@ extern	double	sinh(), cosh(), tanh();
 extern	double	gamma();
 extern	double	j0(), j1(), jn(), y0(), y1(), yn();
 
+#ifdef z8001
+/* IEEE doubles */
+#define	HUGE	1.7976931348623157e308
+#define	LOGHUGE	309
+#else
 #define	HUGE	1.701411733192644270e38
 #define	LOGHUGE	39
+#endif

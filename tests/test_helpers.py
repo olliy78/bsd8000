@@ -1,4 +1,4 @@
-"""The run time routines of c1 (usr/src/lib/libc/z8001/gen) against host arithmetic (plan M1.2): every routine that c1
+"""The run time routines of c1 (usr/src/lib/libc/z8001/crt) against host arithmetic (plan M1.2): every routine that c1
 can call, on edge values and on random ones, with the registers r8 to r15 checked and r0 to r7 full of garbage
 (tests/data/helpers).  The table of the routines is in doc/ccom.md."""
 import os

@@ -75,7 +75,7 @@ arguments; an `int` result is in r2, `long` in rr2 (tested).
 
 ### Run time routines (M1.2)
 
-All routines that `c1` calls are in `usr/src/lib/libc/z8001/gen/` (tested: `tests/test_helpers.py` takes the names from the sources of `c1`).
+All routines that `c1` calls are in `usr/src/lib/libc/z8001/crt/` (tested: `tests/test_helpers.py` takes the names from the sources of `c1`).
 Arguments lie on the stack, the first at `2(r15)`; the caller removes them.  A `long` result is in rr2, any other in r2.  Every routine keeps
 r8 to r15 (tested); r0 to r7 are scratch for `c1`, "uses" lists what is changed today.  The `a` forms take the address of the left operand,
 store the result there and return it.
@@ -99,7 +99,10 @@ store the result there and return it.
 * The byte routines return 16 bits that need not be the extension of the stored byte; `c1` extends the value where it is used.
 * Shifts and the other conversions of `long` are inline.  A shift count above 16 for a byte is undefined, as in C.
 * Division by zero and `0x80000000 / -1` are not defined.
-* Not provided: `mcount` (the code of `cc -p` for it is right: the comma in front of `call mcount` is a separator for `as`); with it, M1.6 has to take the floating point routines of the libc.
+* `cc -p`: `c1` calls `mcount` with r2 = a BSS word of the function; `mcount`, `mon.c` and the start file `mcrt0.o` are in the libc (`doc/libc.md`).
+* A frame of more than 4096 bytes is touched page by page from the top right after `sub r15` (`probe()` in `c11.c`, a `ld r0,d(r14)` per 4096 bytes): the first
+  access of the function could otherwise lie below the warning page of the stack, where the access cannot be repeated (`doc/plan.md`, risks).  Test:
+  `tests/test_libc_objects.py`, `test_large_frames`.
 * `lmul` of `c10.c` is in the table of `c1` but no source program of the tests made `c1` call `_lmul` (it multiplies inline); it is kept.
 
 ## 7. `c1` for the Z8001 (M0.4)
@@ -115,7 +118,7 @@ What is machine code generation throughout is in `usr/src/lib/ccom/z8001/`, with
 | `c14.c` | new: extension of bytes, which the PDP-11 does when it loads them; splitting of statements that run out of registers |
 
 * Operators beyond PL500, internal to `c1`: `ZRSH`, `ASZRSH` (constant unsigned right shift), `UTOC` 130 (zero extension), bit operations 131 to 135.
-* Division and long arithmetic without a fitting instruction call the routines in `usr/src/lib/libc/z8001/gen`.
+* Division and long arithmetic without a fitting instruction call the routines in `usr/src/lib/libc/z8001/crt`.
 * Names are written as long as `c0` passes them (31 characters and the `_`); `c2` keeps them.  `tc.name_collisions()` is still used for the two
   programs the seed `as` assembles first (`as`, `ld`).
 * Error of the seed compiler, found with `as` and corrected under `z8001`: the hash `switch` divided case values of 0100000 and above as

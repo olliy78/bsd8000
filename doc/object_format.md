@@ -80,11 +80,13 @@ Use and file format as in PL500: `ld -n|-i ... -Z a.o ... -Z b.o ... -Y librarie
   table of 128 entries, keyed by the stack address of the return address; the stack of the function is that of a direct call, so compiler and
   objects are unchanged.  When the table is full the program writes "overlay stack overflow" and gets SIGIOT.
 * The current overlay is known to the kernel only: `sc #255` with the new number in r0 gives the old one in r0.  A kernel saves and restores it
-  around a signal handler.  `setjmp` and `longjmp` of the seed form are in `seed/ovjmp.s`; `longjmp` frees the entries above the target and
-  maps its overlay.  M1.6 (`sigcontext`, `vfork`) must treat the table the same way.
-* "Deeper" is decided by the stack address.  Open for M1.6: a handler on its own stack (`sigaltstack`) has addresses unrelated to those of the
-  main stack, so `longjmp` out of it cannot use this rule as it is.  Open for M2: a kernel with overlays needs one table for each process, in
-  the u page.
+  around a signal handler.
+* The side table is a stack in time.  The libc's `setjmp`/`_setjmp` (`z8001/gen/setjmp.s`, `_setjmp.s`) remember its top (`ovtop`); `longjmp`
+  frees the entries made since then (`__ovfix`, `gen/ovfix.s`) and maps the remembered overlay, so that a `longjmp` out of a handler on an
+  alternate stack works too (the stack addresses of the two stacks are unrelated).  `vfork` saves and restores `ovtop` as well.  The top and its
+  base live in `gen/ovtop.s`, apart from the overlay code, so that a program without overlays does not pull in `ovhndlr.s`.
+* The seed form of `setjmp`/`longjmp` in `seed/ovjmp.s` (for the tests of M1.3 on the seed libc) compares stack addresses.
+* Open for M2: a kernel with overlays needs one table for each process, in the u page.
 * `csv`, `cret`, `_setjmp`, `_longjmp` and `ovhndlr<k>` must be in the base.
 
 | Limit | Value | Message |
@@ -107,8 +109,8 @@ is one); `--map` prints the layout.  It needs the symbols.
 
 ## Seed files
 
-The seed `libc.a` and `crt0.o` have the old symbols and the old archive header.  Until M1.6 the libc of PL500 replaces them, `tools/objconv.py`
-converts them: names of 8 characters stay as they are.  A name longer than 8 characters that a program needs from the seed library
+The seed `libc.a` and `crt0.o` have the old symbols and the old archive header.  The libc of PL500 (M1.6, `doc/libc.md`, `tc.Toolset.bsd()`) replaces
+them step by step; where the seed is still linked, `tools/objconv.py` converts it: names of 8 characters stay as they are.  A name longer than 8 characters that a program needs from the seed library
 is given to `objconv.py` in a table (`old name`, `full name`); a missing entry shows as an undefined symbol.
 `tc.Toolset.stage1()` links this way; the table for the seed library is `usr/src/lib/libc/z8001/seed/longnames`.  With `newas=False` the
 images equal those of the seed `ld`, which only rounds E811 text to 256 bytes.

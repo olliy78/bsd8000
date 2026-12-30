@@ -122,7 +122,7 @@
 #define BYTE_ORDER	LITTLE_ENDIAN
 
 #endif
-#if defined(sel) || defined(pyr) || defined(mc68000) || defined(sparc) || \
+#if defined(sel) || defined(pyr) || defined(mc68000) || defined(sparc) || defined(z8001) || \
     defined(is68k) || defined (tahoe) || defined (BIT_ZERO_ON_LEFT)
 #define BYTE_ORDER	BIG_ENDIAN
 #endif
@@ -144,7 +144,7 @@
 
 typedef struct {
 	u_short	id;		/* query identification number */
-#if BYTE_ORDER == BIG_ENDIAN
+#if BYTE_ORDER == BIG_ENDIAN && !defined(z8001)
 			/* fields in third byte */
 	u_char	qr:1;		/* response flag */
 	u_char	opcode:4;	/* purpose of message */
@@ -169,6 +169,21 @@ typedef struct {
 	u_char	unused:2;	/* unused bits */
 	u_char	pr:1;		/* primary server required (non standard) */
 	u_char	ra:1;		/* recursion available */
+#endif
+#ifdef z8001
+	/*
+	 * Z8001: the high byte of a word goes on the wire first, the compiler
+	 * fills a word from bit zero: the fourth byte comes first here.
+	 */
+	u_int	rcode:4;
+	u_int	unused:2;
+	u_int	pr:1;
+	u_int	ra:1;
+	u_int	rd:1;
+	u_int	tc:1;
+	u_int	aa:1;
+	u_int	opcode:4;
+	u_int	qr:1;
 #endif
 #if BYTE_ORDER == PDP_ENDIAN
 	/* Bit zero on right, compiler doesn't like u_char bit fields:  PDP */

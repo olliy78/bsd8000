@@ -12,7 +12,8 @@
 ! Side table ovtab, 128 entries of 8 bytes: key (= S, the stack address of the return address; 0 = free), k (overlay !
 ! called), return address, c (mapped at entry).  ovtop is one past the newest entry.  Key and k are published by one !
 ! ldl; an entry is found by its key, so a handler may take and release the same slot at any time.  longjmp frees the !
-! entries deeper than the frame it returns to. !
+! entries made after its setjmp (gen/ovfix.s).  ovtop (gen/ovtop.s) is one past the newest entry, 0 until the first !
+! thunk. !
 ovh_ module
 $NONSEGMENTED
 constant
@@ -26,6 +27,8 @@ constant
 	W	:= word
 	WV	:= wval
 	BV	:= bval
+X	ovtop	W
+X	ovbase	W
 X	_write	PR
 X	_getpid	PR
 X	_kill	PR
@@ -127,6 +130,10 @@ ovcom:
 	sub	r15,#8
 	ldm	@r15,r0,#4
 	ld	r1,ovtop
+	test	r1
+	jr	ne,ov1
+	ld	r1,#ovtab
+	ld	ovbase,r1
 ov1:
 	cp	r1,#ovtab+%400
 	jp	uge,ovfail
@@ -209,11 +216,6 @@ I
 $REL	$+%400
 $SDEFAULT
 $SECTION ovd_d
-G
-ovtop	L
-ovtop:
-I
-WV	ovtab
 I
 ovmsg	L
 ovmsg:

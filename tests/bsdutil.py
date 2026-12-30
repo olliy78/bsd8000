@@ -7,6 +7,7 @@ import pty
 import re
 import select
 import shutil
+import signal
 import struct
 import subprocess
 import termios
@@ -169,7 +170,18 @@ def run(program, cwd, args=(), options=(), mounts=None, timeout=60, **kw):
         cmd += ["-m", "%s=%s" % (guest, host)]
     cmd += list(options) + ["--", "/w/" + os.path.basename(program)] + list(args)
     kw.setdefault("stdin", subprocess.DEVNULL)
-    return subprocess.run(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, **kw)
+    data = kw.pop("input", None)
+    if data is not None:
+        kw["stdin"] = subprocess.PIPE
+    # a session of its own: after a timeout the processes of the guest (children of m8krun) are ended too
+    with subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+                          **kw) as proc:
+        try:
+            out, _ = proc.communicate(data, timeout=timeout)
+        except BaseException:
+            os.killpg(proc.pid, signal.SIGKILL)
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, None)
 
 
 def terminal(program, cwd, inputs, timeout=60, options=()):

@@ -160,14 +160,15 @@ result (`c == d && f()`), and `if (l += 0)` with a `long` tested old flags (`tes
 ## 9. `cpp` and `cc` (M1.0)
 
 Stage 1 contains the `cpp` of PL500 (`tc.build_cpp`): `cpp.c`, `cpc.c`, `token.c` with `-DLIBVMF -DNVMPGS=12` as in its Makefile, `libvmf`, and
-from the 2.11BSD libc `bzero`, `memcpy`, `memset`, `strchr`, `strrchr`, `getopt`.  Until M1.6 it is linked with the MUTOS seed libc;
-`usr/src/lib/libc/z8001/seed` holds the headers for that and `vfprintf` and `mkstemp`.  The seed `cpp` cannot process it, so the host's makes a
+from the 2.11BSD libc `bzero`, `memcpy`, `memset`, `strchr`, `strrchr`, `getopt`.  Stage 1 links it with the MUTOS seed libc;
+`usr/src/lib/libc/z8001/seed` holds the headers for that and `vfprintf` and `mkstemp`.  Stages 2 and 3 link the libc of 2.11BSD and use
+none of this (`doc/toolchain.md`).  The seed `cpp` cannot process it, so the host's makes a
 first one, and that one processes the sources of the second.
 
 Under `z8001`: predefined `__z8001__`, `z8001`, `__BSD2_11__`, `BSD2_11`, `unix`; 16-bit marks in the symbol tree; the output file is made with
 `creat`; `include_next` and `warnings` renamed, because they are equal to other names in 8 characters (the seed tools still cut there).
 
-`cc` (`tc.build_cc`): the pass names of PL500; `as` without `-V`; until M1.6 `fork` for `vfork`.  It runs all passes under `m8krun`.
+`cc` (`tc.build_cc`): the pass names of PL500; `as` without `-V`; in stage 1 (`-DMUTOS_SEED`) `fork` for `vfork`.  It runs all passes under `m8krun`.
 
 *Measured* 2026-12-29: tokens equal to those of the host's `cpp` on all 68 kernel files, identical objects; text 30,976, data 3,176, BSS
 1,746 bytes; the largest input (`kern_sysctl.c`) leaves 15.5 KB of the 64 KB.

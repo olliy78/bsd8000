@@ -8,6 +8,10 @@ test)
 	shift
 	exec python3 -I -m pytest -m "not system and not guest" "$@"
 	;;
+toolchain)
+	shift
+	exec python3 -I tools/tc.py toolchain "$@"
+	;;
 regress)
 	shift
 	exec python3 -I tools/regress.py "$@"
@@ -16,6 +20,9 @@ help | -h | --help)
 	cat <<'END'
 usage: ./mk COMMAND
   test [pytest args]     stage R0: host unit tests
+  toolchain [-o DIR] [-j N] [--no-cache]
+                         build stage 1, 2 and 3 of the tool chain, compare 2 with 3 and install into work/toolchain
+                         (doc/toolchain.md)
   regress [pytest args]  stage R1: R0 and the host system tests; summary in work/regress/summary.txt; fails on any
                          failure and on every skip that tests/allowed_skips.txt does not list
   help                   this text

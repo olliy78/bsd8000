@@ -252,6 +252,10 @@ loop:
 		if (peekc=='"') {
 			sp = filename;
 			while ((c = mapch('"')) >= 0)
+#ifdef z8001
+				/* PL500 writes past the array for a long name */
+				if (sp < filename + sizeof(filename) - 1)
+#endif
 				*sp++ = c;
 			*sp++ = 0;
 			peekc = getc00();

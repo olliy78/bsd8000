@@ -174,7 +174,11 @@ struct swtab {
 #define	TNULL	(union tree *)NULL
 
 char	cvtab[4][4];
+#ifdef z8001
+char	filename[256];		/* MAXPATHLEN */
+#else
 char	filename[64];
+#endif
 int	opdope[];
 char	ctab[];
 char	symbuf[MAXCPS+2];

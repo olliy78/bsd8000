@@ -23,7 +23,8 @@ fail now and then with "cannot create temp" while a parallel test replaced them.
 ## Confinement
 
 A guest sees the mounted directories (`-m`, `--root`), an own `/tmp`, `/dev/console`, `/dev/tty` and `/dev/null`.  Names are resolved by `m8krun`
-component by component; no `..` and no symbolic link leads out.  Calls that would change the host system (mount, reboot, setting the clock,
+component by component; no `..` and no symbolic link leads out.  A directory of the root (`-r`) stays visible when only something below it is
+mounted: the private `/usr/tmp` does not hide `ROOT/usr` (`test_bsd_files.py`; with `--abi bsd` it did until 2026-12-30).  Calls that would change the host system (mount, reboot, setting the clock,
 device nodes, owners) either fail or act on tables of `m8krun` only.  It is not a sandbox against a program that exploits an error of `m8krun`.
 
 The guest processes are processes of the host.  `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM` to `m8krun` go to them, and who stays is killed

@@ -73,6 +73,35 @@ in the last line of the table.
 `csv` saves r8 to r13 below the old r14; r14 is the frame pointer, first argument at `4(r14)`; r15 is the stack pointer; the caller removes the
 arguments; an `int` result is in r2, `long` in rr2 (tested).
 
+### Run time routines (M1.2)
+
+All routines that `c1` calls are in `usr/src/lib/libc/z8001/gen/` (tested: `tests/test_helpers.py` takes the names from the sources of `c1`).
+Arguments lie on the stack, the first at `2(r15)`; the caller removes them.  A `long` result is in rr2, any other in r2.  Every routine keeps
+r8 to r15 (tested); r0 to r7 are scratch for `c1`, "uses" lists what is changed today.  The `a` forms take the address of the left operand,
+store the result there and return it.
+
+| Routine | Arguments | Uses | For |
+|---|---|---|---|
+| `csv` | none, entered with `call` | r1, r8 to r14 (the frame) | prologue: saves r8 to r14, sets r14 |
+| `cret` | r14 | r5, restores r8 to r15 | epilogue |
+| `_lmul`, `_ldiv`, `_lrem` | long, long | r0 to r3 | `long` `*` `/` `%` |
+| `_almul`, `_aldiv`, `_alrem` | long*, long | r0 to r3, r6 | `*=` `/=` `%=` |
+| `_uldiv`, `_ulrem` | u_long, u_long | r0 to r7 | `unsigned long` `/` `%` |
+| `_ualdiv`, `_ualrem` | u_long*, u_long | r0 to r7 | `/=` `%=` |
+| `_udiv`, `_urem` | unsigned, unsigned | r0 to r5 | `unsigned` `/` `%` |
+| `_uadiv`, `_uarem` | unsigned*, unsigned | r0 to r6 | `/=` `%=` |
+| `_sdivb`, `_sremb`, `_sshrb` | char*, int | r0 to r6 | `char` `/=` `%=` `>>=` |
+| `_sudivb`, `_suremb`, `_sushrb` | char*, unsigned | r0 to r6 | `char` with an `unsigned` right side |
+| `_udivb`, `_uremb`, `_ushrb` | u_char*, unsigned | r0 to r6 | `unsigned char` |
+| `_ultof` | u_long | r2, r3, f0; result in f0 | `unsigned long` to `double` |
+| `fltused` | - | nothing | referenced by modules with floating point |
+
+* The byte routines return 16 bits that need not be the extension of the stored byte; `c1` extends the value where it is used.
+* Shifts and the other conversions of `long` are inline.  A shift count above 16 for a byte is undefined, as in C.
+* Division by zero and `0x80000000 / -1` are not defined.
+* Not provided: `mcount` (the code of `cc -p` for it is right: the comma in front of `call mcount` is a separator for `as`); with it, M1.6 has to take the floating point routines of the libc.
+* `lmul` of `c10.c` is in the table of `c1` but no source program of the tests made `c1` call `_lmul` (it multiplies inline); it is kept.
+
 ## 7. `c1` for the Z8001 (M0.4)
 
 Base is the PL500 text of `c10.c` to `c13.c` and `c1.h` with `#ifdef z8001`; without it the preprocessed text is that of PL500 (tested).

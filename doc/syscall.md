@@ -17,7 +17,7 @@ kernel's shared files (`struct a { ... } *uap = u.u_ap`) and libc change as litt
 | `r5` | r14 | frame pointer |
 | `sp` | r15 | stack pointer |
 | carry in `ps` | C in the FCW | error |
-| `emt` (overlay switch) | `sc #255` | outside the table; MUTOS uses `sc #80H`, which is `rename` here |
+| `emt` (overlay switch) | `sc #255` | outside the table; new number in r0, the old one returned in r0; MUTOS uses `sc #80H`, which is `rename` here |
 
 r2 and rr2 are also the registers of `int` and `long` function results, so a stub does not move anything.
 

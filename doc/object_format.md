@@ -60,12 +60,50 @@ The data of E811 start at 0, those of E810 behind the rounded text.  `_etext` is
   and assembler files, have 704 external names.
 * With `-r` the local symbols count for the 4,096 symbol numbers of a relocation word; `-x` drops them.
 * The limit of 56 KB for data and BSS ("too big") stays: it leaves 8 KB for the stack, as on the PDP-11.
-* `-Z` (overlays) is refused until M1.3.
+* Overlays: below.
 * A text symbol defined twice is accepted without a message and the first one used: behaviour of PL500, kept.
 
 Errors of PL500 corrected under `z8001`, each with a test that fails without the correction: `ld` and `nm` ignored the length of long member
 names; `ar` and `ranlib` lost their place after a long name of odd length; `ar xu` did not skip a member it left alone; `ld` counted the bytes
 of a large table of contents as words, used a stale block for the second one, and read words at odd offsets.
+
+## Overlays (M1.2, M1.3)
+
+Use and file format as in PL500: `ld -n|-i ... -Z a.o ... -Z b.o ... -Y libraries`, at most 15 overlays, magic E830 or E831 with
+`struct ovlhdr`, `n_ovly` in the symbols, a thunk in the base for a function of an overlay; `~name` is the function itself.
+
+* The base and each overlay are rounded to 4,096 bytes; the overlays begin behind the base, at the same address each.  The data of E831 begin at 0,
+  those of E830 behind the largest overlay.  `max_ovl` is declared `int` in `ovlhdr` and has to be read as unsigned.
+* A thunk (8 bytes) is made only for a function that is called from outside its overlay or whose address is taken, static functions included.
+  A `call` or `jp` inside an overlay goes to the function.  `ld` knows one by the unrelocated instruction word in front of the address.
+* The thunk is `push @r15,#function; jp ovhndlr<k>`.  The handler (`gen/ovhndlr.s`) keeps return address and old overlay number in a side
+  table of 128 entries, keyed by the stack address of the return address; the stack of the function is that of a direct call, so compiler and
+  objects are unchanged.  When the table is full the program writes "overlay stack overflow" and gets SIGIOT.
+* The current overlay is known to the kernel only: `sc #255` with the new number in r0 gives the old one in r0.  A kernel saves and restores it
+  around a signal handler.  `setjmp` and `longjmp` of the seed form are in `seed/ovjmp.s`; `longjmp` frees the entries above the target and
+  maps its overlay.  M1.6 (`sigcontext`, `vfork`) must treat the table the same way.
+* "Deeper" is decided by the stack address.  Open for M1.6: a handler on its own stack (`sigaltstack`) has addresses unrelated to those of the
+  main stack, so `longjmp` out of it cannot use this rule as it is.  Open for M2: a kernel with overlays needs one table for each process, in
+  the u page.
+* `csv`, `cret`, `_setjmp`, `_longjmp` and `ovhndlr<k>` must be in the base.
+
+| Limit | Value | Message |
+|---|---|---|
+| overlays | 15 | (PL500) |
+| base with thunks, after rounding | 61,440 bytes | `text overflow` |
+| one overlay | 61,440 bytes | `text overflow: overlay` |
+| base and largest overlay | 65,536 bytes | `text overflow: base and overlay` |
+| data and BSS, E831 | 57,344 bytes | `too big for type e831` |
+| base, overlay, data and BSS, E830 | 57,344 bytes | `too big for type e830` |
+| thunks | 1,000 | `too many overlay thunks` |
+| functions in one object of an overlay | 400 | `too many functions in one file` |
+| nested calls through thunks at run time | 128 | `overlay stack overflow` |
+
+`ld` needs 22,430 bytes of text, 2,544 of data and 16,764 of BSS.
+
+`tools/ovcheck.py` checks a linked program: from the functions named with `--root`/`--roots` (the interrupt level of the kernel) it follows
+calls, jumps and fall through in the base and reports every way into an overlay and every indirect call or jump (the dense `switch` of `c1`
+is one); `--map` prints the layout.  It needs the symbols.
 
 ## Seed files
 

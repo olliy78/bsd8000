@@ -40,7 +40,8 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
     size_t text_off = hlen, data_off = hlen;
     unsigned text_len = 0;
 
-    if (ex[0] == 0xE810 || ex[0] == 0xE811 || ex[0] == 0xE831) {
+    const bool ovl = ex[0] == 0xE830 || ex[0] == 0xE831;   // automatic overlays
+    if (ex[0] == 0xE810 || ex[0] == 0xE811 || ovl) {
         if (opt.em256) {
             if (ex[0] != 0xE810) return V_ENOMEM;
         } else {
@@ -51,7 +52,7 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
         unsigned ts = ex[1];
         long len = ts, tot = 0;
         if (ts == 0 || (ex[0] == 0xE810 && (ts & 0x0FFF))) return V_ENOEXEC;
-        if (ex[0] == 0xE831) {
+        if (ovl) {
             if (file.size() < 48) return V_ENOEXEC;
             unsigned big = 0;
             bool bad = (ts & 0x0FFF) != 0;
@@ -74,9 +75,9 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
         text_len = ts;
         data_len = ex[2];
         bss = ex[3];
-        data_off = ex[0] == 0xE831 ? (size_t(tsize) << 8) + 48 : size_t(ts) + 16;
-        text_off = ex[0] == 0xE831 ? 48 : 16;
-        im.sep = ex[0] != 0xE810;
+        data_off = ovl ? (size_t(tsize) << 8) + 48 : size_t(ts) + 16;
+        text_off = ovl ? 48 : 16;
+        im.sep = ex[0] != 0xE810 && ex[0] != 0xE830;
     } else if (ex[0] == 0xE807 || ex[0] == 0xE810) {
         unsigned long l = (unsigned long)ex[2] + ex[1];
         if (l > 0xFFFF) return V_ENOMEM;
@@ -88,7 +89,7 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
         data_len = unsigned(l);
         bss = ex[16];
         entry = ex[8];
-    } else if (ex[0] == 0xE811 || ex[0] == 0xE831) {
+    } else if (ex[0] == 0xE811 || ovl) {
         return V_ENOMEM;
     } else {
         return V_ENOEXEC;
@@ -100,7 +101,8 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
     unsigned ts_clicks = 0;
     if (shared) {
         if (lsize > 0xFF00) return V_ENOMEM;
-        ts_clicks = ex[0] == 0xE831 ? tsize : pgup(btoc(ex[1]));
+        // E830: the root and one overlay lie below the data, the others aside
+        ts_clicks = ex[0] == 0xE831 ? tsize : ex[0] == 0xE830 ? pgup(btoc(ex[1])) + (ov[0] >> 8) : pgup(btoc(ex[1]));
     }
     unsigned ss = btoc(unsigned(nc) + ns) + 5;
     if ((im.sep ? 0 : ts_clicks) + ds + ss > 256) return V_ENOMEM;
@@ -111,13 +113,13 @@ int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, b
     im.tsize = ts_clicks;
     im.udsize = ds;
     if (shared) {
-        if (im.sep) {
-            im.text.assign(size_t(ex[0] == 0xE831 ? tsize : ts_clicks) << 8, 0);
-            size_t want = ex[0] == 0xE831 ? size_t(tsize) << 8 : text_len;
+        if (im.sep || ovl) {
+            im.text.assign(size_t(ovl ? tsize : ts_clicks) << 8, 0);
+            size_t want = ovl ? size_t(tsize) << 8 : text_len;
             if (text_off < file.size())
                 memcpy(im.text.data(), file.data() + text_off, std::min(want, file.size() - text_off));
             im.rootpages = text_len >> 12;
-            if (ex[0] == 0xE831) {
+            if (ovl) {
                 im.overlays = true;
                 for (int k = 1; k < 16; k++) im.ovpages[k] = ov[k] >> 12;
             } else {

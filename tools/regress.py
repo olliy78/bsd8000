@@ -22,6 +22,7 @@ def allowed_patterns(path=ALLOWED):
 
 
 JOBS = min(4, os.cpu_count() or 1)
+LONG = ("test_toolchain.py", "test_kernel.py")      # started first, so that none of them runs alone at the end
 NO_TESTS = 5                # pytest: nothing selected in this file
 
 
@@ -65,7 +66,8 @@ def main(argv):
         if os.path.exists(old):
             os.unlink(old)
     prepare()
-    files = sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.py")))
+    files = sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.py")),
+                   key=lambda p: (os.path.basename(p) not in LONG, p))
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         results = list(pool.map(lambda f: run_file(f, argv), files))
     lost = [os.path.basename(p) for p, _, junit, _ in results if not os.path.isfile(junit)]

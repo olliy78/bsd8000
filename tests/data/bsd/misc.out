@@ -1,0 +1,22 @@
+ostype 4
+ostype BSD
+release 2.11
+argmax 5120
+machine z8001
+pagesize 1024
+buffer too small E12
+size 4
+unknown E45
+unknown top E45
+efault E14
+set hostname 0
+hostname testhost
+set ostype E1
+getdtablesize 30
+statfs 0
+bsize 1024
+on /
+blocks 1
+statfs missing E2
+fstatfs closed E9
+profil 0

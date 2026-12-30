@@ -1,0 +1,19 @@
+gettimeofday 0
+after 1987 1
+microseconds 1
+gettimeofday nothing 0
+gettimeofday efault E14
+settimeofday efault 0
+setitimer 0
+was off 1
+getitimer 0
+value 1
+interval 5
+repeats 1
+setitimer bad E22
+getitimer bad E22
+setitimer efault E14
+virtual 0
+prof 0
+virtual came 1
+prof came 1

@@ -1,0 +1,12 @@
+child first
+then parent
+global 2
+local 3
+status 5
+executed by-vfork
+after exec 4
+status 7
+exec missing E2
+after failed exec 6
+status 1
+break 1234

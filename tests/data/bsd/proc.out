@@ -1,0 +1,23 @@
+parent of children 1
+child: parent is right 1
+child: own pid 1
+pid 1
+wait 1
+status 768
+parent keeps its data 1
+wait without child E10
+wait for nobody E10
+wnohang 0
+kill 0
+wait 1
+status 15
+kill gone E3
+kill bad signal E22
+kill self with 0 0
+child used time 1
+getrusage 0
+children 1
+getrusage bad E22
+wait4 efault E14
+children 4
+sum 6

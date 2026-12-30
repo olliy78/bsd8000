@@ -1,6 +1,6 @@
 // m8krun: options, and the supervisor that plays the role of init: it starts the first guest process, adopts orphans,
 // passes host signals on to the process tree and ends with the status of the first process.
-#include "m8krun.h"
+#include "bsd.h"
 
 #include <cerrno>
 #include <cstdarg>
@@ -48,6 +48,8 @@ const char USAGE[] =
     "  --host-tmp         use /tmp and /usr/tmp of the root (default: private ones for this run)\n"
     "  --trace[=FILE]     log the system calls (default: stderr)\n"
     "  --max-steps N      stop a process after N instructions\n"
+    "  --abi mutos|bsd    system call interface: MUTOS 8000 (default) or 2.11BSD (doc/syscall.md)\n"
+    "  --bsd-calls        list the calls of --abi bsd\n"
     "  --em256            memory model of the EM256 kernel (flat 64 KB, no E811/E831)\n"
     "  --help\n"
     "PROGRAM is looked up in the guest (/bin, /usr/bin when it has no \"/\"), then on the host.  The working directory of the\n"
@@ -73,6 +75,11 @@ int guest_signal(int host) {
 }
 
 void guest_handler(int n) {
+    if (opt.bsd) {
+        bsd::host_signal(n);
+        attention = 1;
+        return;
+    }
     int s = guest_signal(n);
     if (s) P->me().pending.fetch_or(1u << (s - 1));
     attention = 1;
@@ -98,14 +105,18 @@ void cleanup() {
     if (!private_tmp.empty()) nftw(private_tmp.c_str(), rm_one, 32, FTW_DEPTH | FTW_PHYS);
 }
 
-bool read_file(const std::string& path, std::vector<uint8_t>& out) {
+// -> the open file, nullptr if it cannot be read
+FILE* read_file(const std::string& path, struct stat& st, std::vector<uint8_t>& out) {
     FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return false;
+    if (!f) return nullptr;
+    if (fstat(fileno(f), &st) || !S_ISREG(st.st_mode)) {
+        fclose(f);
+        return nullptr;
+    }
     uint8_t buf[4096];
     size_t n;
     while ((n = fread(buf, 1, sizeof buf, f)) > 0 && out.size() < (4u << 20)) out.insert(out.end(), buf, buf + n);
-    fclose(f);
-    return true;
+    return f;
 }
 
 // load the first program: a file of the guest, else a file of the host
@@ -123,14 +134,23 @@ void load_first(const std::string& prog, const std::vector<std::string>& args, c
     }
     struct stat st;
     std::vector<uint8_t> file;
-    if (stat(prog.c_str(), &st) || !S_ISREG(st.st_mode) || !read_file(prog, file)) die("%s: not found", prog.c_str());
+    FILE* f = stat(prog.c_str(), &st) || !S_ISREG(st.st_mode) ? nullptr : read_file(prog, st, file);
+    if (!f) die("%s: not found", prog.c_str());
     const char* slash = strrchr(prog.c_str(), '/');
-    int err = load_program(file, st.st_dev, st.st_ino, false, args, env, slash ? slash + 1 : prog);
+    int err = load_program(file, st.st_dev, st.st_ino, fileno(f), args, env, slash ? slash + 1 : prog);
+    fclose(f);
     if (err) die("%s: %s", prog.c_str(), err == V_ENOEXEC ? "not a MUTOS program" : err == V_ENOMEM ? "too big" :
                  "argument list too long");
 }
 
 void forward(int sig) {
+    if (opt.bsd) {
+        // the signals of the terminal go to its foreground process group, the others to everybody
+        bool terminal = sig == bsd::INT || sig == bsd::QUIT || sig == bsd::TSTP;
+        for (int i = 0; i < NPROC_TAB; i++)
+            if (shm->proc[i].used && (!terminal || shm->bsd.proc[i].pgrp == shm->bsd.tty.pgrp)) bsd::post(i, sig);
+        return;
+    }
     for (auto& e : shm->proc)
         if (e.used && !e.xstat_set && e.hostpid > 0) {
             e.pending.fetch_or(1u << (sig - 1));
@@ -145,11 +165,17 @@ int supervise(pid_t first, bool interactive) {
     sigset_t block, open;
     sigemptyset(&block);
     for (int n : {SIGHUP, SIGTERM, SIGALRM, SIGCHLD, SIGINT, SIGQUIT}) sigaddset(&block, n);
+    if (opt.bsd)
+        for (int n : {SIGTSTP, SIGWINCH}) sigaddset(&block, n);
     sigprocmask(SIG_BLOCK, &block, nullptr);
     sigemptyset(&open);
     for (int n : {SIGHUP, SIGTERM, SIGALRM, SIGCHLD}) install(n, sup_handler);
     for (int n : {SIGINT, SIGQUIT})
-        if (!ignored(n)) install(n, interactive ? SIG_IGN : sup_handler);
+        if (!ignored(n)) install(n, interactive && !opt.bsd ? SIG_IGN : sup_handler);
+    if (opt.bsd && interactive) {
+        install(SIGTSTP, sup_handler);
+        install(SIGWINCH, sup_handler);
+    }
     for (;;) {
         int status = 0;
         pid_t h = waitpid(-1, &status, WNOHANG);
@@ -170,10 +196,17 @@ int supervise(pid_t first, bool interactive) {
         }
         if (h < 0 && errno == ECHILD) break;
         if (fwd_signal) {
-            int s = guest_signal(fwd_signal);
+            int host = fwd_signal;
+            int s = guest_signal(host);
             fwd_signal = 0;
+            if (opt.bsd && host == SIGWINCH) {
+                bsd::tty_winch();
+                continue;
+            }
+            if (opt.bsd && host == SIGTSTP) s = bsd::TSTP;
             forward(s);
-            alarm(2);                       // whoever is still there then is killed
+            // whoever is still there then is killed; a shell with job control keeps running after ^C of its terminal
+            if (!opt.bsd || !interactive || host == SIGHUP || host == SIGTERM) alarm(2);
         }
         if (fwd_kill) {
             fwd_kill = 0;
@@ -214,6 +247,14 @@ int main(int argc, char** argv) {
             opt.fixed_time = atol(value("--time"));
         } else if (a == "--host-tmp") opt.host_tmp = true;
         else if (a == "--em256") opt.em256 = true;
+        else if (a == "--abi") {
+            std::string v = value("--abi");
+            if (v != "mutos" && v != "bsd") die("--abi mutos or --abi bsd, not %s", v.c_str());
+            opt.bsd = v == "bsd";
+        } else if (a == "--bsd-calls") {
+            bsd::print_calls();
+            return 0;
+        }
         else if (a == "--max-steps") opt.max_steps = strtoull(value("--max-steps"), nullptr, 0);
         else if (a == "--trace") opt.trace_fd = fcntl(2, F_DUPFD_CLOEXEC, 210);
         else if (a.compare(0, 8, "--trace=") == 0) {
@@ -268,6 +309,10 @@ int main(int argc, char** argv) {
     first.pid = private_run ? 10 : uint16_t(100 + getpid() % 29000);   // private /tmp: the same pids in every run
     first.ppid = 1;
     shm->mpid = first.pid;
+    if (opt.bsd) {
+        bsd::init_first(private_run);
+        bsd::save_std_flags();
+    }
 
     std::vector<std::string> args(argv + i, argv + argc), env;
     if (!opt.clean_env) env = {"HOME=/", "PATH=:/bin:/usr/bin"};
@@ -294,6 +339,8 @@ int main(int argc, char** argv) {
         for (int n : {SIGUSR1, SIGCHLD, SIGALRM}) install(n, guest_handler);
         for (int n : {SIGHUP, SIGINT, SIGQUIT, SIGTERM})
             if (!ignored(n)) install(n, guest_handler);
+        if (opt.bsd)                        // these arrive through the supervisor, for the foreground group only
+            for (int n : {SIGINT, SIGQUIT, SIGTSTP, SIGWINCH}) signal(n, SIG_IGN);
         attention = 1;
         sigprocmask(SIG_SETMASK, &old, nullptr);
         run();
@@ -301,5 +348,6 @@ int main(int argc, char** argv) {
     shm->proc[0].hostpid = h;
     int code = supervise(h, interactive);
     tty_restore();
+    if (opt.bsd) bsd::restore_std_flags();
     return code;
 }

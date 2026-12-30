@@ -1,0 +1,29 @@
+stat 52
+ mode 4
+ uid 8
+ size 14
+ mtime 24
+ blksize 36
+ flags 44
+direct 70
+ reclen 2
+ namlen 4
+ name 6
+timeval 8
+itimerval 16
+rlimit 8
+rusage 76
+ nsignals 64
+statfs 232
+ mntonname 52
+iovec 4
+sgttyb 6
+tchars 6
+ltchars 6
+winsize 8
+sigaction 8
+sigaltstack 6
+sigcontext 32
+ r 10
+ pc 26
+ ps 28

@@ -2,6 +2,7 @@
 // Common declarations.  The behaviour of reference is the mutos-plus kernel (mutos-plus/kernel/c), EM1024 form.
 #pragma once
 #include "core/primitives/z8000.h"
+#include "bsd_shared.h"
 #include "fp.h"
 
 #include <atomic>
@@ -25,6 +26,7 @@ enum V7Sig {
     S_HUP = 1, S_INT, S_QUIT, S_INS, S_TRC, S_IOT, S_EMT, S_FPT, S_KIL, S_BUS, S_SEG, S_SYS, S_PIPE, S_CLK, S_TRM, NSIG7 = 17
 };
 constexpr int NOFILE = 20, NCARGS = 5120, DIRSIZ = 14, NPROC_TREE = 47, NPROC_TAB = 64;
+constexpr int FD_MAX = BSD_NOFILE;         // NOFILE of 2.11BSD; the MUTOS interface stops at NOFILE
 constexpr int TICK_INSNS = 8000;            // instructions per clock tick (1/50 s of a 4 MHz U8001, roughly)
 
 int v7errno(int host_errno);
@@ -50,6 +52,7 @@ struct InoEnt {
     uint32_t used;
     uint16_t uid, gid, mode;                // overrides: chown, chmod bits the host must not carry
     uint16_t has_mode;
+    uint16_t flags;                         // st_flags (chflags of 2.11BSD)
 };
 struct TtyState {                           // struct ttiocb + struct tc of the guest
     uint8_t ispeed, ospeed, erase, kill;
@@ -66,6 +69,7 @@ struct Shared {
     std::atomic<int32_t> failed;            // m8krun itself failed in a guest process
     TtyState tty;
     InoEnt ino[INO_SLOTS];
+    BsdShared bsd;
 };
 extern Shared* shm;
 struct Lock {
@@ -82,6 +86,7 @@ struct Options {
     bool have_time = false;
     long fixed_time = 0;
     bool em256 = false;
+    bool bsd = false;                       // --abi bsd: the system calls of 2.11BSD
     bool host_tmp = false;
     unsigned long long max_steps = 0;
     int trace_fd = -1;
@@ -117,7 +122,7 @@ struct Stat {                               // V7 struct stat
     uint32_t size = 0, atime = 0, mtime = 0, ctime = 0;
 };
 
-enum Lookup { LOOKUP = 0, CREATE = 1, REMOVE = 2 };
+enum Lookup { LOOKUP = 0, CREATE = 1, REMOVE = 2, NOFOLLOW = 4 };   // NOFOLLOW: 2.11BSD only, with one of the others
 
 void init(const std::string& tmpdir);       // build the name space of the options
 Path start_cwd();
@@ -130,6 +135,11 @@ void host_stat_to_guest(const struct stat& h, Stat& st, int gdev);
 std::string dir_bytes(const Path& p);       // the V7 directory (16 byte entries)
 bool is_dir(const Path& p);
 bool is_mount_point(const Path& p);
+// the child `at` (guest components) when it is not an entry of a host directory: a mount, a device, a directory on the way
+bool special_child(const std::vector<std::string>& at, Elem& e);
+std::vector<std::string> names_of(const Path& p);
+std::vector<std::string> extra_names(const std::vector<std::string>& at);    // names such children add to a directory
+Node resolve_bsd(const std::string& path, const Path& cwd, const Path& root, Lookup how, bool need_access);
 
 }  // namespace fs
 
@@ -140,6 +150,7 @@ struct Fd {
     bool cloexec = false;
     FdKind kind = FD_FILE;
     fs::Path path;                          // directories
+    uint8_t acc = 3;                        // FREAD 1, FWRITE 2 (2.11BSD)
 };
 
 struct Page {
@@ -166,7 +177,7 @@ struct Proc {
     Z8000 cpu;
     Image img;
     int slot = 0;                           // entry in shm->proc
-    Fd fd[NOFILE];
+    Fd fd[FD_MAX];
     fs::Path cwd, root;
     uint16_t uid = 0, euid = 0, gid = 1, egid = 1;       // as after the login of root
     uint16_t cmask = 0;
@@ -214,8 +225,9 @@ bool grow(unsigned page);
 void check_warn();
 
 // exec.cpp
+bool set_overlay(unsigned n);              // false: no such overlay
 int do_exec(const std::string& path, const std::vector<std::string>& args, const std::vector<std::string>& env);
-int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, bool setid_mode,
+int load_program(const std::vector<uint8_t>& file, uint64_t dev, uint64_t ino, int fd,
                  const std::vector<std::string>& args, const std::vector<std::string>& env, const std::string& name);
 int write_core();
 void make_u(uint8_t u[1024]);

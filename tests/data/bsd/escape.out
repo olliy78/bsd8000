@@ -1,0 +1,12 @@
+rename 0
+symlink 0
+open E2
+create E2
+stat E2
+fstat E9
+fchmod E2
+fchown E2
+fchdir E2
+read of the old contents 512
+statfs 0
+chroot 0

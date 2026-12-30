@@ -1,0 +1,57 @@
+open missing E2
+open create 3
+open excl E17
+write 13
+read writeonly E9
+close 0
+close again E9
+read closed E9
+open efault E14
+write readonly E9
+read 5
+data hello
+dup 4
+offset shared 5
+dup2 9
+dup2 bad E9
+offset 5
+getfl 0
+getfd 0
+setfd 0
+getfd 1
+getfd dup 0
+dupfd 12
+dupfd bad E22
+fcntl bad E22
+fchdir file E20
+getfl append 9
+writev 8
+writev many E22
+size 21
+fsync 0
+readv 21
+first hello,
+second  worl
+ftruncate 0
+size 5
+truncate 0
+size 3000
+blocks 3
+truncate dir E21
+truncate negative E22
+flock 0
+flock other E35
+unlock 0
+flock other 0
+utimes 0
+atime 500000000
+mtime 600000000
+utimes missing E2
+umask 18
+mode 384
+access 0
+access x 0
+access missing E2
+dup full E24
+dups 27
+dtablesize 30

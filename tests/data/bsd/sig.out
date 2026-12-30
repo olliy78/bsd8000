@@ -1,0 +1,45 @@
+sigaction 0
+was default 1
+kill 0
+signal 30
+code 0
+context 1
+mask in the handler 1610612736
+sigprocmask 0
+mask after 0
+sigaction kill E22
+sigaction stop E22
+sigaction 0 E22
+sigaction 32 E22
+sigaction efault E14
+ask for kill 0
+kill and stop cannot be blocked 1
+arrived 0
+sigpending 0
+pending 1
+sigsuspend E4
+arrived 3
+ signal 30
+ signal 31
+ signal 1
+mask is back 1
+sigprocmask bad E22
+ignored is dropped 1
+sigwait 0
+signal 30
+handler did not run 1
+sigwait efault E14
+status of nosys 12
+nosys ignored E22
+stack too small E12
+sigaltstack 0
+was disabled 1
+on the alternate stack 1
+without SA_ONSTACK 0
+size 1024
+flags 0
+sigstack 0
+base 1
+sigstack efault E14
+still caught 1
+flags 1

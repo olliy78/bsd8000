@@ -1,0 +1,54 @@
+uid 0
+euid 0
+gid 1
+egid 1
+setlogin 0
+getlogin 0
+login tester
+setlogin long E63
+getlogin efault E14
+setgroups 0
+getgroups 3
+groups 567
+egid is the first 5
+getgroups small E22
+setgroups many E22
+setgid 0
+gid 3
+egid 3
+setegid 0
+egid 4
+priority 0
+setpriority 0
+priority 5
+setpriority lower 0
+priority -5
+getpriority bad E22
+getpriority nobody E3
+getrlimit 0
+infinite 1
+setrlimit 0
+cur 1000
+max 2000
+getrlimit bad E22
+setrlimit efault E14
+setuid 0
+uid 100
+euid 100
+setuid back E1
+seteuid back E1
+setgid E1
+setegid E1
+setgroups E1
+setlogin E1
+raise the limit E1
+lower priority E13
+chroot E1
+mknod E1
+kill root E1
+uid of the parent 0
+seteuid 0
+uid 0
+euid 50
+seteuid 0
+euid 0

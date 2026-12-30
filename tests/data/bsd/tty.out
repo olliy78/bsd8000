@@ -1,0 +1,58 @@
+getp 0
+erase 127
+kill 21
+echo 1
+crmod 1
+cbreak 0
+getc 0
+intr 3
+eof 4
+gltc 0
+susp 26
+werase 23
+lget 0
+crtbs 1
+getd 0
+line 0
+setd 0
+setd bad E6
+ready line
+helo lo
+read 6
+typed hello
+setn 0
+cbreak 1
+ready key
+read 1
+typed k
+fionread 0
+there 0
+setp 0
+gwinsz 0
+rows 24
+columns 80
+swinsz 0
+signal 1
+no change, no signal 1
+gpgrp 0
+our group 1
+getown 0
+unknown E25
+efault E14
+closed E9
+stopped by SIGTTIN 5503
+to the child 0
+read in the background, ignored E5
+ready child
+abc
+child read 4
+status 0
+back 0
+stopped by SIGTTOU 5759
+child writes
+status 0
+open tty 0
+to the terminal
+write tty 16
+notty 0
+open tty E6

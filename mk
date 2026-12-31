@@ -16,6 +16,10 @@ kernel)
 	shift
 	exec python3 -I tools/kbuild.py "$@"
 	;;
+commands)
+	shift
+	exec python3 -I tools/cmdbuild.py "$@"
+	;;
 regress)
 	shift
 	exec python3 -I tools/regress.py "$@"
@@ -29,6 +33,8 @@ usage: ./mk COMMAND
                          (doc/toolchain.md)
   kernel [-o DIR] [-j N] [--no-cache]
                          build the kernel of BSD 8000 into work/kernel/unix (doc/kernel_build.md)
+  commands [-o DIR] [-j N] [--no-cache] [--image FILE [--blocks N]] [NAME...]
+                         build sh and the basic commands into work/commands/root (doc/commands.md)
   regress [pytest args]  stage R1: R0 and the host system tests; summary in work/regress/summary.txt; fails on any
                          failure and on every skip that tests/allowed_skips.txt does not list
   help                   this text

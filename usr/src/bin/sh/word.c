@@ -30,10 +30,11 @@ word()
 	FI
 
 	IF !eofmeta(c)
-	THEN	REP	IF c==LITERAL
+	THEN	REP	chkstak(argp);
+			IF c==LITERAL
 			THEN	*argp++=(DQUOTE);
 				WHILE (c=readc()) ANDF c!=LITERAL
-				DO *argp++=(c|QUOTE); chkpr(c) OD
+				DO chkstak(argp); *argp++=(c|QUOTE); chkpr(c) OD
 				*argp++=(DQUOTE);
 
 			ELSE	*argp++=(c);
@@ -42,7 +43,7 @@ word()
 				IF qotchar(c)
 				THEN	d=c;
 					WHILE (*argp++=(c=nextc(d))) ANDF c!=d
-					DO chkpr(c) OD
+					DO chkstak(argp); chkpr(c) OD
 				FI
 			FI
 		PER (c=nextc(0), !eofmeta(c)) DONE

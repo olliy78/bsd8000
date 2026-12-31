@@ -350,7 +350,18 @@ int *clearfirst;
 
     /* Try to see whether it is an ASCII file */
 
+#ifdef z8001
+    /* big-endian words; the a.out magic numbers of the Z8001 (sys/exec.h) */
+    switch ((c << 8 | (*f->_p & 0377)) & 0177777) {
+    case 0xE805:
+    case 0xE807:
+    case 0xE810:
+    case 0xE811:
+    case 0xE830:
+    case 0xE831:
+#else
     switch ((c | *f->_p << 8) & 0177777) {
+#endif
     case 0405:
     case 0407:
     case 0410:

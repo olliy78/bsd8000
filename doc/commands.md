@@ -7,7 +7,8 @@ files; `work/commands/sizes.txt` lists the sizes.  `./mk commands --image FILE [
 command line).  Programs are installed without symbols (`install -s`).
 
 All 56 programs are built; none needs overlays, all use separate I and D space (magic 0xE811).  "runs" means: under
-`m8krun --abi bsd` on the host.  Nothing has run on the kernel yet.  Tests: `tests/test_commands_<name>.py` (marked
+`m8krun --abi bsd` on the host.  On the kernel `init`, `sh`, `echo`, `ls`, `cat`, `cp`, `cmp`, `rm` and `sync` have run from a disk in single user mode
+(`tests/test_md_single.py`, M3.5); the other programs have not.  Device nodes of `md` exist for units 0 and 4.  Tests: `tests/test_commands_<name>.py` (marked
 `system`), where <name> is the last column; `test_commands_build.py` builds everything and checks the image,
 `test_commands_counter.py` shows that three deliberate source errors are found.
 
@@ -76,8 +77,8 @@ Not built in this package: everything else of `usr/src` (editors `vi`/`ex`, netw
 
 ## The image
 
-* `/dev`: table `DEVICES` in `tools/cmdbuild.py` (majors of `usr/src/sys/z8001/conf.c`).  The disk names `md0a`-`md0h`,
-  `rmd0a`-`rmd0h` are an assumption.
+* `/dev`: table `DEVICES` in `tools/cmdbuild.py` (majors of `usr/src/sys/z8001/conf.c`).  The disk nodes are `md0a`-`md0h` and `md4a`-`md4h` with their
+  raw ones (minor = unit * 8 + partition, `mailbox.md`, "Disks"); `fstab` names the root `md4a`.
 * `/etc/rc` is a minimal single-user script of its own; `/etc/autoconfig` is a stub (`exit 0`); `passwd` is derived from
   `usr/src/etc/master.passwd`; `group`, `shells`, `master.passwd` are those files; `ttys` has the console only.
 * `/etc/syserrlst` is the one of the tool chain's stage 2.

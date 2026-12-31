@@ -7,14 +7,6 @@
 #include "param.h"
 
 
-/* M3.5 */
-disklabelalloc() { panic("disklabelalloc"); }
-mdopen() { panic("mdopen"); }
-mdclose() { panic("mdclose"); }
-mdstrategy() { panic("mdstrategy"); }
-mdroot() { panic("mdroot"); }
-mdioctl() { panic("mdioctl"); }
-mdsize() { panic("mdsize"); }
 
 /* M5.3 */
 dumpsys() { panic("dumpsys"); }

@@ -3,14 +3,5 @@
 # Lines "data NAME PACKAGE" are variables that the package fills.  Lines "place FILE FUNCTION PACKAGE"
 # name code of sys/sys that compiles for the Z8001 but does not do its job before that package.
 
-disklabelalloc   M3.5
-mdopen           M3.5
-mdclose          M3.5
-mdstrategy       M3.5
-mdroot           M3.5
-mdioctl          M3.5
-mdsize           M3.5
 dumpsys          M5.3
 dump             M5.3 dumpcore
-place z8001/machdep2.c initdisklabels M3.5  # no labels: returns at once, so that startup() goes on
-place sys/ufs_disksubr.c readdisklabel M3.5  # reads the labels through the driver and the window

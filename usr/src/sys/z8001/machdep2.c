@@ -1,5 +1,5 @@
 /*
- * BSD 8000: of sys/pdp/machdep2.c startup() and boot().  Reading disk labels is work package M3.5.
+ * BSD 8000: of sys/pdp/machdep2.c startup() and boot().  initdisklabels() is in md.c.
  */
 
 #include "param.h"
@@ -138,12 +138,6 @@ startup()
 	callfree = callout;
 	for (i = 1; i < ncallout; i++)
 		callout[i-1].c_next = &callout[i];
-}
-
-/* reading of the labels of the disks: work package M3.5, there are none yet */
-initdisklabels()
-{
-	return (0);
 }
 
 /*

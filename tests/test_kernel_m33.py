@@ -52,13 +52,13 @@ def test_trap_frame():
 
 def test_message_format():
     assert fields("mbx.h", "mbx") == [("mb_cmd", 1), ("mb_unit", 1), ("mb_dir", 1), ("mb_stat", 1),
-                                      ("mb_seg", 2), ("mb_addr", 2), ("mb_cnt", 2), ("mb_blk", 2), ("mb_spare", 2)]
+                                      ("mb_seg", 2), ("mb_addr", 2), ("mb_cnt", 2), ("mb_blkh", 2), ("mb_blk", 2)]   # the U880 reads the block at 12
     mbx = defines("mbx.h")
     # the fixed area below 0400: word 0006, two messages and the buffers, without overlap
     scb = read(SYS, "z8001", "scb.s")
     assert "$REL $+1024" in scb and mbx["MB_PTR"] == 6
     places = [(mbx["MB_PTR"], 2), (mbx["MB_CNMSG"], 16), (mbx["MB_PUTMSG"], 16), (mbx["MB_CNOBUF"], mbx["CNBUFSZ"]),
-              (mbx["MB_PUTBUF"], 4)]
+              (mbx["MB_PUTBUF"], 4), (mbx["MB_M8KC"], 40)]
     assert all(a + n <= b for (a, n), (b, _) in zip(places, places[1:])) and sum(places[-1]) <= 0x400
     assert mbx["MB_CNMSG"] >= int(next(d for d in json.loads(read(env.ROOT, "design", "memory.json"))["data"]
                                        if d["name"] == "mailboxes")["from"], 16)

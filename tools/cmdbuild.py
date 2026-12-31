@@ -111,7 +111,7 @@ DEVICES = [  # name, kind, major, minor, mode, group
     ("stdin", "c", FD_CHAR, 0, 0o666, "wheel"), ("stdout", "c", FD_CHAR, 1, 0o666, "wheel"),
     ("stderr", "c", FD_CHAR, 2, 0o666, "wheel"),
 ] + [("%s%d%s" % (prefix, unit, part), kind, major, unit * 8 + k, 0o640, "operator")     # assumed names
-     for unit in (0,) for k, part in enumerate("abcdefgh")
+     for unit in (0, 4) for k, part in enumerate("abcdefgh")       # unit 4: the GIDE drive of the root
      for prefix, kind, major in (("md", "b", MD_BLOCK), ("rmd", "c", MD_RAW))]
 
 RC = """#
@@ -133,7 +133,7 @@ ETC_FILES = {
     # init of 2.11BSD runs /etc/autoconfig first and takes a failure for a configuration error; there is nothing to
     # configure here
     "autoconfig": ("#!/bin/sh\nexit 0\n", 0o755),
-    "fstab": ("/dev/md0a\t/\tufs\trw\t1\t1\n", 0o644),
+    "fstab": ("/dev/md4a\t/\tufs\trw\t1\t1\n", 0o644),
     "master.passwd": (None, 0o600),
     "group": (None, 0o644),
     "shells": (None, 0o644),

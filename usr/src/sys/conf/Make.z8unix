@@ -21,17 +21,17 @@ SUB=	sys z8001
 #
 CONF=	scb.o \
 	mch_csv.o mch_start.o mch_trap.o mch_vars.o mch_xxx.o mch_map.o mmu.o mch_cstr.o conf.o ioconf.o stubs.o \
-	clock.o cons.o kern_pdp.o trap.o \
+	clock.o cons.o kern_pdp.o md.o trap.o \
 	cdiv.o ldiv.o udiv.o uldiv.o bcmp.o bcopy.o bzero.o \
 	ffs.o insque.o remque.o strlen.o
 
 BASE=	ingreslock.o init_sysent.o kern_clock.o kern_proc.o kern_prot2.o kern_subr.o kern_synch.o \
-	quota_kern.o quota_subr.o quota_sys.o quota_ufs.o subr_prf.o subr_xxx.o sys_inode.o \
+	quota_kern.o quota_subr.o quota_sys.o quota_ufs.o subr_prf.o subr_xxx.o \
 	syscalls.o tty.o tty_conf.o tty_pty.o tty_subr.o tty_tb.o tty_tty.o ufs_bio.o ufs_fio.o \
 	vm_sched.o vm_swap.o vm_swp.o
 OV1=	init_main.o kern_acct.o kern_exec.o kern_exit.o kern_fork.o kern_mman.o kern_resource.o \
 	kern_sig.o kern_sig2.o subr_log.o subr_rmap.o sys_process.o vm_proc.o vm_text.o
-OV2=	kern_descrip.o kern_sysctl.o kern_time.o kern_xxx.o sys_generic.o sys_pipe.o \
+OV2=	kern_descrip.o kern_sysctl.o kern_time.o kern_xxx.o sys_generic.o sys_inode.o sys_pipe.o \
 	ufs_disksubr.o ufs_dsort.o
 OV3=	kern_prot.o ufs_alloc.o ufs_bmap.o ufs_inode.o ufs_mount.o ufs_namei.o ufs_subr.o \
 	ufs_syscalls.o ufs_syscalls2.o vfs_vnops.o

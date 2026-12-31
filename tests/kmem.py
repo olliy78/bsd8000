@@ -1,6 +1,6 @@
 """The kernel with a disk in memory (tests only): root file system and swap area in the upper 2 MB of the 4 MB board,
 so that main() mounts the root, starts process 1 and exec()s a test program as /etc/init (plan M3.4).  The driver is
-tests/data/kernel/md.c, put in the place of the md stubs through the `edits` of kbuild; the variant gives the core map
+tests/data/kernel/md.c, put in the place of z8001/md.c through the `edits` of kbuild; the variant gives the core map
 the lower 2 MB only."""
 import os
 import re
@@ -15,16 +15,22 @@ DRIVER = os.path.join(env.ROOT, "tests", "data", "kernel", "md.c")
 ROOT_AT = 0x200000
 ROOT_BLOCKS = 1024
 EM = "em1024+mapper+4m"
+# what the other modules use of md.c besides the entries of the test driver
+REST = """
+mdintr() {}
+mdrw(dev, uio, flag) dev_t dev; struct uio *uio; int flag; { return (rawrw(dev, uio, flag)); }
+initdisklabels() { return (0); }
+disklabelalloc() { panic("disklabelalloc"); }
+"""
 
 
 def edits(pages=512, nswap=1984, extra=None):
     """the kernel variant: `pages` of memory for the core map (at most 512), `nswap` sectors of swap"""
     with open(DRIVER, encoding="ascii") as f:
         driver = f.read()
-    with open(os.path.join(env.ROOT, "usr", "src", "sys", "z8001", "stubs.c"), encoding="ascii") as f:
-        stubs = f.read()
-    start, end = stubs.index("mdopen()"), stubs.index("/* M5.3 */")
-    out = {"sys/z8001/stubs.c": [(stubs[start:end], "#define NSWAP %d\n%s\n" % (nswap, driver))],
+    with open(os.path.join(env.ROOT, "usr", "src", "sys", "z8001", "md.c"), encoding="ascii") as f:
+        real = f.read()
+    out = {"sys/z8001/md.c": [(real, '#include "param.h"\n#define NSWAP %d\n%s%s' % (nswap, driver, REST))],
            "sys/z8001/machdep2.c": [("physmem = n > MAXCLICKS ? MAXCLICKS : n;",
                                      "physmem = %d * 64;" % pages)]}
     for name, changes in (extra or {}).items():
@@ -46,9 +52,9 @@ def symbol(unix, name):
     return "%x" % next(s.value for s in o.symbols if s.name == name and s.type & aout.N_TYPE != aout.N_TEXT)
 
 
-def root_image(path, files, tests):
+def root_image(path, files, tests, blocks=ROOT_BLOCKS):
     """make the root file system: `files` {path in it: host path or bytes}, `tests` [(name, argv)] for /etc/init"""
-    fs = fs211.FileSystem.mkfs(path, ROOT_BLOCKS, inodes=512)
+    fs = fs211.FileSystem.mkfs(path, blocks, inodes=512)
     for d in ("/etc", "/dev", "/tmp", "/out", "/bin"):
         fs.mkdir(d, 0o777)
     for name, major, minor in (("console", 0, 0), ("mem", 1, 0), ("kmem", 1, 1), ("null", 1, 2), ("zero", 1, 3),

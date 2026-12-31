@@ -185,7 +185,8 @@ physio(strat, bp, dev, rw, uio)
 #ifdef z8001
 			/* the data word of the page; its page number */
 			ts = ((u_short *)MM_UMAPPER)[16 + (nb >> 6)];
-			ts = (((ts >> 8) | ((ts & 0x18) << 5)) << 6) + (nb & 077);
+			/* unsigned: bit 15 of the word is bit 7 of the page number, from 512 KB on */
+			ts = (((((u_int)ts) >> 8) | ((ts & 0x18) << 5)) << 6) + (nb & 077);
 #else
 			ts = (u.u_sep ? UDSA : UISA)[nb >> 7] + (nb & 0177);
 #endif

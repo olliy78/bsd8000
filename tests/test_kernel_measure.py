@@ -110,7 +110,7 @@ CLIST = {"sys/z8001/machdep2.c": [('#include "clist.h"\n', '#include "clist.h"\n
 		mark3();
 	}
 	(void) initdisklabels();"""),
-    ("initdisklabels()\n{", "mark1() {}\nmark2() {}\nmark3() {}\n\ninitdisklabels()\n{")]}
+    ("startup()\n{", "mark1() {}\nmark2() {}\nmark3() {}\n\nstartup()\n{")]}
 
 
 def test_putc_and_getc(built):

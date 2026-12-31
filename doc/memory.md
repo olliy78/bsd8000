@@ -48,10 +48,22 @@ and the page is not writable.  (*Measured* on the emulator; `trap.c`, `FLT_REFUS
 process into the four kernel segments, restores the registers of the label and the return stack of the overlays.  `swtch()` calls `sureg()`
 afterwards, as in PL500.
 
+## Raw transfers and `/dev/mem`
+
+* `physio()` (`vm_swp.c`) takes the physical address of the first page of the user buffer from the mapper word of the user
+  data and relies on data and stack being contiguous in physical memory.  The word must be shifted unsigned: bit 15 is
+  bit 7 of the page number.  (M3.4 shifted an `int`, so a raw transfer of a buffer from 512 KB on went to wrong memory on
+  the 4 MB board; found by `tests/test_md_root.py`, corrected with M3.5.)  `md.c` hands that address to the U880; a sector
+  that lies across a boundary of 64 KB goes through a buffer in the kernel and `copyv()` (`mailbox.md`, "Disks").
+* The data of the kernel lie at physical 0, so an address of `/dev/kmem` is the same in `/dev/mem`.
+* *Measured* with the real driver (`tests/test_md_root.py`): raw transfers from six processes with buffers that are not
+  aligned to a sector, both directions through the bounce buffer; writes through `/dev/mem` and `/dev/kmem`; swapping on
+  `md4b` with more processes than memory holds.
+
 ## Testing without a disk driver
 
-`tests/kmem.py` builds a variant of the kernel with `tests/data/kernel/md.c` in the place of the stubs of `md`: root file system at physical
-200000, swap behind it, the map of memory limited to the 2 MB below.  The root is made with `tools/fs211.py`; `/etc/init` of the tests
+`tests/kmem.py` builds a variant of the kernel with `tests/data/kernel/md.c` in the place of the disk driver: root file system at physical
+200000, swap behind it, the map of memory limited to the 2 MB below (the file takes the place of `sys/z8001/md.c`).  The root is made with `tools/fs211.py`; `/etc/init` of the tests
 (`tests/data/kernel/init.c`) runs the programs listed in `/etc/tests`.  The debugger loads the root **after** the kernel has started: the
 program of the U880 (`mutoscpa`, `INIT_NSEG`) tests the size of the memory and writes into the word EBA8 of its segments, 20EBA8 among them.
 
@@ -83,4 +95,5 @@ At the clock of the emulated machine (2.4576 MHz, `tests/test_kernel_measure.py`
 | `putc` + `getc` of one character into an empty clist (a `cblock` taken and freed) | 1.43 ms |
 
 Deepest point of all runs: kernel stack 1,774 of 2,672 bytes (898 free, so one u page is enough, design section 5), return stack 4 of 64
-entries.
+entries.  With the real disk driver (`tests/test_md_root.py`): kernel stack 1,908 bytes
+(764 free), return stack 5 entries.

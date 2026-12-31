@@ -305,6 +305,10 @@ intr(ar0)
 		(void) splclock();
 		clkintr(ar0, (ident >> 8) & 0xff);
 		break;
+	case V_DISK:
+		(void) splbio();
+		mdintr();
+		break;
 	case V_KEY:
 		(void) spltty();
 		cnrint(makedev(0, 0), (ident >> 8) & 0xff);

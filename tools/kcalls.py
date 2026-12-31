@@ -54,7 +54,7 @@ FUTURE = {
     "mdstrategy": ["biodone", "disksort"],
 }
 # what an interrupt on top of a system call calls (intr() goes on to userret() only for an interrupted user program)
-INTERRUPTS = ["hardclock", "cnrint", "cnxint", "biodone"]
+INTERRUPTS = ["hardclock", "cnrint", "cnxint", "mdintr", "biodone"]
 ROOTS = ["main", "trapc", "panic"]
 
 

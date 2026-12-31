@@ -15,6 +15,7 @@ import env
 
 PAGE = 4096
 HEADER = 0xEC00         # BC_HEADER
+MARK = 0xEC30           # BC_MARK: the kernel is in memory, the boot program reads no disk
 TEXT = 0x10000          # BC_TEXTPAGE
 RELEASE = "keys r"      # M8KBOOT waits here: the U8001 is still in reset
 
@@ -26,7 +27,7 @@ def parts(boot, unix):
     u = aout.read(raw)
     text = u.text + b"".join(u.overlays)
     assert len(u.text) % PAGE == 0 and all(len(v) % PAGE == 0 for v in u.overlays)
-    return b.text + b.data, [(HEADER, raw[:48]), (TEXT, text), (TEXT + len(text), u.data)]
+    return b.text + b.data, [(HEADER, raw[:48]), (MARK, b"\x5a\xa5"), (TEXT, text), (TEXT + len(text), u.data)]
 
 
 class Run:

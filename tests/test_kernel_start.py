@@ -1,6 +1,6 @@
 """The kernel runs on the emulated A5120.16 with the EM1024 and its mapper (plan M3.3): boot program, start code,
-the version and memory lines of PL500 (startup() of M3.4 has run), the panic of the first function of work package M3.5; the clock and the
-console with variants of the kernel built through the `edits` of kbuild.  Each run takes 8 to 30 seconds."""
+the version line of PL500 and, after startup() of M3.4, without a usable root (the boot device of a preloaded kernel is 0, a floppy without swap) the panic of PL500; the clock
+and the console with variants of the kernel built through the `edits` of kbuild.  Each run takes 8 to 30 seconds."""
 import os
 import re
 import struct
@@ -18,8 +18,9 @@ pytestmark = pytest.mark.system
 VERSION = "2.11 BSD UNIX (BSD 8000): BSD8000"
 CYCLES_PER_TICK = 49152         # 2.4576 MHz machine clock, 50 Hz
 TICKS = int(os.environ.get("BSD8000_TICKS", 2000))
-# mdroot() is called before main() prints the memory lines: the size is read from physmem in memory
-PANIC_LINES = ("panic: mdroot", "halting")
+# main() finds no swap partition on the floppy of unit 0 and panics before it prints the memory lines (they follow the
+# mount of the root): the memory size is read from physmem in memory
+PANIC_LINES = ("panic: swsiz", "halting")
 START = 'gscreen "halting" 200000000'
 
 
@@ -103,7 +104,7 @@ def test_start_with_4_mb(tmp_path, kernel):
 
 
 def test_the_memory_disk_of_the_tests_is_not_delivered(kernel):
-    """tests/data/kernel/md.c goes into variants of the kernel only: the delivered one has the stubs of M3.5"""
+    """tests/data/kernel/md.c goes into variants of the kernel only: the delivered one has z8001/md.c"""
     with open(kernel[1], "rb") as f:
         unix = f.read()
     assert b"mdroot\0" in unix and b"md: bad transfer" not in unix
@@ -116,8 +117,10 @@ def test_counter_no_mapper(tmp_path, kernel):
 
 
 def test_counter_no_kernel_in_memory(tmp_path, kernel):
+    """nothing in memory: the boot program reads the root disk, here a MUTOS floppy without a 2.11BSD file system"""
     _, screen = start(tmp_path, kernel, after=("g 30000000", "screen"), load=False)
-    assert "BSD 8000: no kernel, halted" in screen
+    assert "BSD 8000: no file system on the root disk, halted" in screen
+    assert VERSION not in screen
 
 
 def test_panic_on_purpose(tmp_path_factory, tmp_path, tools):
@@ -125,7 +128,7 @@ def test_panic_on_purpose(tmp_path_factory, tmp_path, tools):
               {"sys/z8001/machdep2.c": [("saveseg5(seg5);", 'panic("on purpose");')]})
     _, screen = start(tmp_path, k)
     assert "panic: on purpose" in screen and "halting" in screen
-    assert "panic: mdroot" not in screen
+    assert "panic: swsiz" not in screen
 
 
 # variants that reach the idle loop from the start of startup(): the clock counts
@@ -137,15 +140,35 @@ def loop(body):
             "sys/z8001/clock.c": COUNT}
 
 
-def rate(tmp_path, k, ticks=TICKS):
-    """-> (ticks counted, ticks the machine time holds) over 40 seconds of machine time"""
+STEPS = 60              # ticks: longer than the time level 7 is held
+
+
+def rate(tmp_path, k):
+    """-> (ticks counted, ticks the machine time holds) over 40 seconds of machine time.  With level 7 held the counter
+    moves once per hold period, by all the ticks of it (51); so both ends of the window are taken where the counter has
+    just moved, found in steps of one tick."""
     address = symbol(k[1], "_nticks")
-    after = ["g 60000000", "d em:%X 4" % address, "g %d" % (ticks * CYCLES_PER_TICK), "d em:%X 4" % address]
+    steps = ["g %d" % CYCLES_PER_TICK, "d em:%X 4" % address] * STEPS
+    after = ["g 60000000", "d em:%X 4" % address] + steps + ["g %d" % ((TICKS - STEPS) * CYCLES_PER_TICK),
+                                                             "d em:%X 4" % address] + steps
     log = kboot.Run(tmp_path, k[0], k[1]).run(after, timeout=900)
-    values = [int("".join(m), 16) for m in re.findall(r"em:%05X +(\w\w) (\w\w) (\w\w) (\w\w)" % address, log)]
-    cycles = [int(c) for c in re.findall(r"c-cyc=(\d+)", log)]
-    assert len(values) == 2, log[-2000:]
-    return values[1] - values[0], (cycles[-1] - cycles[-2]) / CYCLES_PER_TICK
+    found = re.findall(r"c-cyc=(\d+)|em:%05X +(\w\w) (\w\w) (\w\w) (\w\w)" % address, log)
+    samples, cycle = [], 0
+    for m in found:
+        if m[0]:
+            cycle = int(m[0])
+        else:
+            samples.append((int("".join(m[1:]), 16), cycle))
+    assert len(samples) == 2 * (STEPS + 1), log[-2000:]
+
+    def edge(part):
+        """the first sample after a move from which the counter goes on by at most its own tick: hardclock() runs once a tick, the catching up
+        of 51 ticks takes a few ticks itself"""
+        i = next(i for i in range(1, len(part)) if part[i][0] != part[i - 1][0])
+        return next(a for a, b in zip(part[i:], part[i + 1:]) if b[0] - a[0] <= 1)
+
+    first, last = edge(samples[:STEPS + 1]), edge(samples[STEPS + 1:])
+    return last[0] - first[0], (last[1] - first[1]) / CYCLES_PER_TICK
 
 
 def test_clock_rate(tmp_path_factory, tmp_path, tools):
@@ -158,10 +181,7 @@ def test_clock_rate(tmp_path_factory, tmp_path, tools):
 def test_clock_loses_no_tick_at_level_7(tmp_path_factory, tmp_path, tools):
     """level 7 is held for more than one tick again and again"""
     k = build(tmp_path_factory, tools, "clock7", loop("s = splhigh(); delay(400000L); (void) splx(s); idle();"))
-    # a look at nticks can fall into a time at level 7: up to 30 ticks are then still to come, whatever the length
-    # of the measurement (measured: 28 behind after 2000 ticks, 4 after 4000, 0 after 3010).  Twice the length,
-    # so that 1 percent is more than that.
-    counted, expected = rate(tmp_path, k, 2 * TICKS)
+    counted, expected = rate(tmp_path, k)
     print("clock at level 7: %d ticks in %.1f tick times" % (counted, expected))
     assert abs(counted - expected) <= 0.01 * expected + 1
 

@@ -20,8 +20,8 @@ int	nulldev();
 int	nodev();
 int	rawrw();
 
-/* the disk (z8001/stubs.c until M3.5) */
-int	mdopen(), mdclose(), mdstrategy(), mdroot(), mdioctl();
+/* the disk (z8001/md.c) */
+int	mdopen(), mdclose(), mdstrategy(), mdroot(), mdioctl(), mdrw();
 daddr_t	mdsize();
 
 struct bdevsw	bdevsw[] = {
@@ -97,7 +97,7 @@ struct cdevsw	cdevsw[] = {
 /* 12, 13: none */
 	NONE, NONE,
 /* md = 14, the raw disk */
-	mdopen,		mdclose,	rawrw,		rawrw,
+	mdopen,		mdclose,	mdrw,		mdrw,
 	mdioctl,	nulldev,	0,		seltrue,
 	mdstrategy,
 /* 15 to 21: none */

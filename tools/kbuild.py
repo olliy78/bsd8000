@@ -222,12 +222,27 @@ class Builder:
         directory = os.path.join(self.src, "sys", "z8001stand")
         tmp = os.path.join(self.build, "tmp.d", "boot")
         os.makedirs(tmp, exist_ok=True)
-        text = tc.preprocess_tree(os.path.relpath(os.path.join(directory, "boot.s"), self.build),
-                                  os.path.join(tmp, "boot.s"), self.tools, self.build, self.src, [".."], [], ["-P"])[0]
-        r = tc.compile(text, tmp, self.tools, opt=False, cache=self.cache)
+        makefile = Makefile(os.path.join(directory, "Makefile"))
+        items = makefile.expand(makefile.rules["boot"][0]).split()[4:]        # ld -X -o boot OBJECTS
+        files = {}
+        for obj in items:
+            stem = obj[:-2]
+            d = os.path.join(tmp, stem)
+            os.makedirs(d, exist_ok=True)
+            crt = os.path.join(self.src, "lib", "libc", "z8001", "crt", stem + ".s")
+            source = crt if os.path.isfile(crt) else os.path.join(directory, stem + ".s")
+            if os.path.isfile(source):
+                text = tc.preprocess_tree(os.path.relpath(source, self.build), os.path.join(d, stem + ".s"),
+                                          self.tools, self.build, self.src, [".."], [], ["-P"])[0]
+                r = tc.compile(text, d, self.tools, opt=False, cache=self.cache)
+            else:
+                text = tc.preprocess_tree(os.path.relpath(os.path.join(directory, stem + ".c"), self.build),
+                                          os.path.join(d, stem + ".i"), self.tools, self.build, self.src,
+                                          [".."], ["STANDALONE"])[0]
+                r = tc.compile(text, d, self.tools, opt=True, cache=self.cache)
+            files[obj] = tc._read(r.path)
         out = os.path.join(self.build, "boot")
-        files = {"boot.o": tc._read(r.path)}
-        result, _ = tc._step("ld", self.tools.newld or self.tools.ld, ["-X", "-o", "boot", "boot.o"], files,
+        result, _ = tc._step("ld", self.tools.newld or self.tools.ld, ["-X", "-o", "boot"] + items, files,
                              ["boot"], self.cache, source=out, abi=self.tools.abi)
         tc._write_atomic(out, result["boot"], 0o755)
         return out

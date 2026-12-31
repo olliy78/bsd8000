@@ -1,8 +1,8 @@
 # Building and starting the kernel (M3.2, M3.3)
 
 The kernel of BSD 8000 configures, compiles, links and starts on the emulated A5120.16 with the EM1024 and its mapper: boot program,
-start code, `main()`, the first lines of PL500 on the console, then the panic of the first function of M3.4.  Everything that M3.4 and
-M3.5 write is a stub that calls `panic()` with its name.
+start code, `main()`, `startup()`, then the panic of the first function of M3.5 (`mdroot`: there is no disk driver yet).  Everything that
+M3.5 and M5.3 write is a stub that calls `panic()` with its name.  Memory, mapping and process switch: `memory.md`.
 
 ## How to build
 
@@ -37,19 +37,15 @@ and appends `Make.z8unix` to the Makefile.  Without it the output is that of PL5
 
 | | text in the modules | in `unix`, rounded to 4,096 | limit | free below the limit |
 |---|---|---|---|---|
-| base | 30,990 + 159 thunks of 12 bytes = 32,898 | 36,864 | 40,960 | 8,062 |
-| overlay 1 (segment 5) | 20,644 | 24,576 | 24,576 | 3,932 |
-| overlay 2 (segment 6) | 13,570 | 16,384 | 24,576 | 11,006 |
-| overlay 3 (segment 7) | 21,712 | 24,576 | 24,576 | 2,864 |
-| data + BSS (from 0000) | 4,958 + 16,318 = 21,276 | | 45,056 | 23,780 |
+| base | 34,198 + 160 thunks of 12 bytes = 36,118 | 36,864 | 40,960 | 4,842 |
+| overlay 1 (segment 5) | 21,074 | 24,576 | 24,576 | 3,502 |
+| overlay 2 (segment 6) | 14,220 | 16,384 | 24,576 | 10,356 |
+| overlay 3 (segment 7) | 21,762 | 24,576 | 24,576 | 2,814 |
+| data + BSS (from 0000) | 4,806 + 16,320 = 21,126 | | 45,056 | 23,930 |
 
-The boot program has 818 bytes of text.  `checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS
-above B000.
-
-### What is still missing (*assumed*)
-
-Copy routines, process switch and windows (M3.4) and the disk (M3.5) have to be in the base or are called often; 8 KB are free there
-and 17 KB in the overlays.  The floating point emulation of MUTOS-plus is not taken over: a floating point instruction gives SIGILL.
+`checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS above B000.  The disk driver (M3.5) has
+4.8 KB in the base; the distribution was not searched again for M3.4. The floating point emulation of MUTOS-plus is not taken over: a
+floating point instruction gives SIGILL.
 
 ## Which module is where
 
@@ -58,7 +54,7 @@ pointers.  `tools/kcalls.py --propose` searches (local search, fixed seed) for a
 limit of 30,000 bytes for the base and 22,000 for an overlay.  Fixed in the base: `kern_synch`, `kern_clock`, `ufs_bio`, `tty`,
 `subr_prf`, `vm_swap`, `vm_swp` and all machine dependent objects.  The result stands in `conf/Make.z8unix`.
 
-*Measured:* 105 of 1,792 call sites go through a thunk; 159 thunks.  The distribution does not follow subjects (for example
+*Measured:* 113 of 1,834 call sites go through a thunk; 160 thunks.  The distribution does not follow subjects (for example
 `init_main` is in overlay 1); it is to be recomputed when M3.3 to M3.5 have added code.
 
 ## Depth of the return stack
@@ -70,18 +66,19 @@ and a recursion counts every function of the cycle once.
 
 | chain | entries at most |
 |---|---|
-| from `main`, `trapc`, `panic` | 24 |
-| from an interrupt (`hardclock`, console, `biodone`) on top | 22 |
-| sum | 46 of 64 |
+| from `main`, `trapc`, `panic` | 23 |
+| from an interrupt (`hardclock`, console, `biodone`) on top | 21 |
+| sum | 44 of 64 |
 
 This answers question 2 of `design.md`, section 8: interrupts are accepted at level 0 only and every handler runs with VIE off, so one
 interrupt comes on top of a system chain.  `trapc()` checks the top of the return stack and the pattern at the bottom of the kernel stack
-(`stkcheck()`, also in `swtch()`) and panics.  *Measured* up to the panic of M3.4 on the whole machine: 310 of 2,672 bytes of kernel stack,
-5 return stack entries.
+(`stkcheck()`, also in `swtch()`) and panics.  *Measured* on the whole machine with the programs of `tests/test_kernel_measure.py`: at most
+1,774 of 2,672 bytes of kernel stack (898 free) and 4 return stack entries.
 
 ## The handler
 
-`kov` and `kovret` are in `sys/z8001/mch_csv.s`; `_setjmp` and `_longjmp` in `mch_xxx.s` keep the top of the return stack in the label.
+`kov` and `kovret` are in `sys/z8001/mch_csv.s`; `_setjmp` (`mch_xxx.s`) and `resume`/`longjmp` (`mch_map.s`) keep the top of the return
+stack in the label.
 `u.u_kovsp` (new in `struct user`) points one past the newest entry; the start code sets it to `MM_KRETSTACK` (the creation of processes of M3.4 must
 do so too).  *Measured* on the board model (`tests/test_kernel_kov.py`): calls base, overlay 1, overlay 2, base and `setjmp` /
 `longjmp` across three overlays give the right results with a vectored interrupt before every instruction, whose handler calls into
@@ -114,13 +111,10 @@ puts the kernel into memory; reading `/unix` is M3.5.
 random memory and mapper (3 seeds) and after a reset; 50 Hz within 1 percent, also with level 7 held again and again; console output and
 input; without a mapper the message.
 
-Not done in M3.3: `startup()` prints the version and the memory line and then calls the first function of M3.4 (the core and swap maps
-follow there); the loader table of `M8KBOOT` and the real time clock are not read; `boot()` can halt, not restart; `sc #255` goes through
-the full trap path to `choverlay()`, which is M3.4.
+Not done: the loader table of `M8KBOOT` and the real time clock are not read; `boot()` can halt, not restart.
 
 ## Stubs
 
-`design/stubs.txt` names every stub with the package that replaces it (M3.4, M3.5, M5.3), the variables they fill, and the places of
-`sys/sys` that compile but do nothing useful before M3.4 (user addresses, mapping registers, the window of segment 5).
-`tests/test_stubs.py` keeps the list equal to `stubs.c` and checks that nothing of `design/pdp_functions.txt` marked keep or rewrite is
-lost.
+`design/stubs.txt` names every stub with the package that replaces it (M3.5, M5.3) and the places of `sys/sys` that compile but do nothing
+useful before it (the disk labels).  `tests/test_stubs.py` keeps the list equal to `stubs.c` and checks that nothing of
+`design/pdp_functions.txt` marked keep or rewrite is lost.

@@ -504,6 +504,9 @@ getxfile(ip, ep, nargc, uid, gid)
 	}
 	ds = btoc(lsize);
 	ss = SSIZE + btoc(nargc);
+#ifdef z8001
+	ss = (ss + SINCR - 1) & ~(SINCR - 1);	/* whole pages, up to FFFF */
+#endif
 
 	/*
 	 * if auto overlay get second header
@@ -539,6 +542,19 @@ getxfile(ip, ep, nargc, uid, gid)
 		 * to ov_offst[i].
 		 */
 		u.u_ovdata.uo_ov_offst[0] = ts;
+#ifdef z8001
+		/* the base and each overlay are whole pages (ld) */
+		{
+			register int i;
+
+			for (i = 0; i <= NOVL; i++)
+				if (btoc(i ? ovhead[i] : ep->a_text) & 63) {
+					u.u_error = ENOEXEC;
+					u.u_ovdata = sovdata;
+					return;
+				}
+		}
+#endif
 		{
 			register int t, i;
 
@@ -588,6 +604,15 @@ getxfile(ip, ep, nargc, uid, gid)
 			if (startc != 0)
 				startc--;
 			numc = ds - startc;
+#ifdef z8001
+			/*
+			 * All of it, to the end of the last page: a file may be shorter
+			 * than its header says, and expand() may have kept pages of the
+			 * old program.
+			 */
+			numc = (ds + SINCR - 1) & ~(SINCR - 1);
+			startc = 0;
+#endif
 			clear(u.u_procp->p_daddr + startc, numc);
 		}
 		expand(ss, S_STACK);

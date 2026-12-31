@@ -331,7 +331,11 @@ hw_sysctl(name, namelen, oldp, oldlenp, newp, newlen)
 
 	switch (name[0]) {
 	case HW_MACHINE:
+#ifdef z8001
+		return (sysctl_rdstring(oldp, oldlenp, newp, "z8001"));
+#else
 		return (sysctl_rdstring(oldp, oldlenp, newp, "pdp11"));
+#endif
 	case HW_MODEL:
 		return (sysctl_rdstring(oldp, oldlenp, newp,
 				cpu2str(c,sizeof (c))));

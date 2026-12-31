@@ -149,6 +149,9 @@ mount_updname(fs, on, from, lenon, lenfrom)
 	mp = (struct mount *)((int)fs - offsetof(struct mount, m_filsys));
 	xmp = (struct xmount *)SEG5;
 	mapseg5(mp->m_extern, XMOUNTDESC);
+#ifdef z8001
+	xmp = XMOUNT(mp);		/* several share a page */
+#endif
 	bzero(xmp, sizeof (struct xmount));
 	bcopy(on, xmp->xm_mnton, lenon);
 	bcopy(from, xmp->xm_mntfrom, lenfrom);

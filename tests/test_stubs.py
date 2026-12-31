@@ -92,6 +92,6 @@ def test_nothing_of_sys_pdp_is_lost():
 
 def test_counter_a_stub_that_is_not_listed():
     stubs = table()[0]
-    del stubs["resume"]
-    assert lost(stubs) == [("mch_xxx.s", "resume")]
+    del stubs["disklabelalloc"]
+    assert lost(stubs) == [("machdep2.c", "disklabelalloc")]
     assert set(source_stubs('newstub() { panic("newstub"); }\n')) - {c for _, c in stubs.values()} == {"newstub"}

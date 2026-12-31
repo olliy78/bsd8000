@@ -37,6 +37,11 @@ def test_trap_frame():
     assert frame == [("tf_r", 30), ("tf_sp", 2), ("tf_ident", 2), ("tf_fcw", 2), ("tf_pcseg", 2), ("tf_pc", 2)]
     assert sum(size for _, size in frame) == 2 * reg["NREGS"]
     trap = read(SYS, "z8001", "mch_trap.s")
+    # the fast path of sc #255 builds no frame: it saves r1 to r12 and takes them away on both of its ways out
+    head, rest = trap.split("\n_tsc:\n")
+    fast, rest = rest.split("\ntsc1:\n")
+    assert re.findall(r"(sub|add)\s+r15,#(\d+)", fast) == [("sub", "24"), ("add", "24"), ("add", "24")]
+    trap = head + rest
     # r0 to r14 below the word of the stack pointer: the entry makes 16 words, the exit takes them away
     assert re.findall(r"sub\s+r15,#(\d+)", trap) == ["32"] * 7
     assert re.search(r"ld\s+%1E\(r15\),r0", trap) and 0x1E == 2 * reg["SP"]

@@ -78,8 +78,13 @@ struct user {
 	size_t	u_ssize;		/* stack size (clicks) */
 	label_t	u_ssave;		/* label variable for swapping */
 	label_t	u_rsave;		/* save info when exchanging stacks */
+#ifdef z8001
+	short	u_uisa[32];		/* page address prototypes: 16 I, 16 D */
+	short	u_uisd[32];		/* page descriptor prototypes */
+#else
 	short	u_uisa[16];		/* segmentation address prototypes */
 	short	u_uisd[16];		/* segmentation descriptor prototypes */
+#endif
 	char	u_sep;			/* flag for I and D separation */
 	char	dummy1;			/* room for another char */
 					/* overlay information */

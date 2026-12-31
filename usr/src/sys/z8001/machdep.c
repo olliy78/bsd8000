@@ -119,7 +119,9 @@ sigreturn()
 		return;
 	if (((scp->sc_ps ^ regs[RPS]) & ~PSL_ALLCC) != 0 ||
 	    (scp->sc_ovno != 0 && u.u_ovdata.uo_ovbase == 0) ||
-	    (u_int)scp->sc_ovno > NOVL) {
+	    (u_int)scp->sc_ovno > NOVL || (scp->sc_ovno != 0 &&
+	    u.u_ovdata.uo_ov_offst[scp->sc_ovno] ==
+	    u.u_ovdata.uo_ov_offst[scp->sc_ovno - 1])) {	/* as emt() */
 		u.u_error = EINVAL;
 		return;
 	}
@@ -137,7 +139,7 @@ sigreturn()
 	regs[RPS] = scp->sc_ps;
 	if (u.u_ovdata.uo_ovbase && scp->sc_ovno != u.u_ovdata.uo_curov) {
 		u.u_ovdata.uo_curov = scp->sc_ovno;
-		choverlay(scp->sc_ovno);
+		choverlay(RO);
 	}
 }
 

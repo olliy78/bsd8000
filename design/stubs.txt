@@ -3,40 +3,6 @@
 # Lines "data NAME PACKAGE" are variables that the package fills.  Lines "place FILE FUNCTION PACKAGE"
 # name code of sys/sys that compiles for the Z8001 but does not do its job before that package.
 
-mmrw             M3.4
-getmemc          M3.4
-putmemc          M3.4
-copy             M3.4
-clear            M3.4
-copyv            M3.4
-fmove            M3.4
-fubyte           M3.4
-fuibyte          M3.4
-subyte           M3.4
-suibyte          M3.4
-fuword           M3.4
-fuiword          M3.4
-suword           M3.4
-suiword          M3.4
-copyin           M3.4
-copyiin          M3.4
-copyout          M3.4
-copyiout         M3.4
-copyinstr        M3.4
-copyoutstr       M3.4
-vcopyin          M3.4
-vcopyout         M3.4
-resume           M3.4
-clrbuf           M3.4
-mapin            M3.4
-mapout           M3.4
-savemap          M3.4
-restormap        M3.4
-mapseg5f         M3.4
-saveseg5f        M3.4
-restorseg5f      M3.4
-ucountsw         M3.4
-initdisklabels   M3.5
 disklabelalloc   M3.5
 mdopen           M3.5
 mdclose          M3.5
@@ -46,21 +12,5 @@ mdioctl          M3.5
 mdsize           M3.5
 dumpsys          M5.3
 dump             M5.3 dumpcore
-data physmem     M3.4
-data seg5        M3.4
-place z8001/machdep2.c startup M3.4  # core map, swap map, windows; prints version and memory only
-place sys/kern_subr.c uiofmove M3.4  # prototypes of the user segments and fmove
-place sys/vm_swp.c physio M3.4  # address of a user page
-place sys/kern_mman.c choverlay M3.4  # writes the registers of the PDP-11 (sc #255)
-place sys/kern_mman.c estabur M3.4  # prototypes u_uisa and u_uisd, sureg writes the mapper
-place sys/kern_mman.c sureg M3.4  # writes the registers of the PDP-11
-place sys/init_main.c main M3.4  # the u page of process 0 (ka6)
-place sys/vm_swap.c swapout M3.4  # ru_nswap of the victim (ucountsw)
-place sys/ufs_inode.c iget M3.4  # inode times in the window (mapseg5)
-place sys/ufs_mount.c mountfs M3.4  # struct xmount in the window
-place sys/ufs_namei.c namei M3.4  # name cache in the window
-place sys/kern_sysctl.c fill_from_u M3.4  # u page of another process through the window
-place sys/subr_log.c logwrt M3.4  # message buffers in the window
-place sys/tty_subr.c getc M3.4  # clists in the window
-place sys/ufs_disksubr.c readdisklabel M3.4  # disk labels in the window
-place sys/sys_inode.c rwip M3.4  # mapin of buffers
+place z8001/machdep2.c initdisklabels M3.5  # no labels: returns at once, so that startup() goes on
+place sys/ufs_disksubr.c readdisklabel M3.5  # reads the labels through the driver and the window

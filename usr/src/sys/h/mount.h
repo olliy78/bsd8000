@@ -67,6 +67,10 @@ struct	xmount
 	};
 
 #define	XMOUNTDESC	(((btoc(sizeof (struct xmount)) - 1) << 8) | RW)
+#ifdef z8001
+/* a mapping begins at a page: where the struct of a mount is in SEG5 */
+#define	XMOUNT(mp)	((struct xmount *)(SEG5 + (((mp)->m_extern & 63) << 6)))
+#endif
 
 /*
  * Mount flags.

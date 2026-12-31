@@ -44,6 +44,7 @@ usr/src/sys/conf/checksys.c
 usr/src/sys/conf/config
 usr/src/sys/conf/param.c
 usr/src/sys/h/exec.h
+usr/src/sys/h/mount.h
 usr/src/sys/h/types.h
 usr/src/sys/h/user.h
 usr/src/sys/pdp/float.h
@@ -52,8 +53,16 @@ usr/src/sys/sys/init_main.c
 usr/src/sys/sys/kern_clock.c
 usr/src/sys/sys/kern_exec.c
 usr/src/sys/sys/kern_fork.c
+usr/src/sys/sys/kern_mman.c
+usr/src/sys/sys/kern_subr.c
+usr/src/sys/sys/kern_sysctl.c
 usr/src/sys/sys/kern_synch.c
+usr/src/sys/sys/subr_rmap.c
 usr/src/sys/sys/sys_process.c
 usr/src/sys/sys/syscalls.c
 usr/src/sys/sys/ufs_bio.c
+usr/src/sys/sys/ufs_mount.c
+usr/src/sys/sys/ufs_syscalls2.c
 usr/src/sys/sys/vm_swap.c
+usr/src/sys/sys/vm_swp.c
+usr/src/sys/sys/vm_text.c

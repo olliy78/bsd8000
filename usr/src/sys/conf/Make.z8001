@@ -11,15 +11,15 @@ SYS5=	../../lib/libc/compat-sys5
 VPATH=	../machine:../../lib/libc/z8001/crt:../../lib/libc/gen:../../lib/libc/compat-sys5
 
 CFILES=	${M}/clock.c ${M}/conf.c ${M}/cons.c ${M}/kern_pdp.c ${M}/machdep.c ${M}/machdep2.c \
-	${M}/mch_cstr.c ${M}/stubs.c ${M}/trap.c \
+	${M}/mch_cstr.c ${M}/mmu.c ${M}/stubs.c ${M}/trap.c \
 	${GEN}/bcmp.c ${GEN}/bcopy.c ${GEN}/bzero.c ${GEN}/ffs.c ${GEN}/insque.c \
 	${GEN}/remque.c ${GEN}/strlen.c
-COBJS=	clock.o conf.o cons.o kern_pdp.o machdep.o machdep2.o mch_cstr.o stubs.o trap.o \
+COBJS=	clock.o conf.o cons.o kern_pdp.o machdep.o machdep2.o mch_cstr.o mmu.o stubs.o trap.o \
 	bcmp.o bcopy.o bzero.o ffs.o insque.o remque.o strlen.o
 
-SFILES=	${M}/mch_csv.s ${M}/mch_start.s ${M}/mch_trap.s ${M}/mch_vars.s ${M}/mch_xxx.s ${M}/scb.s \
+SFILES=	${M}/mch_csv.s ${M}/mch_map.s ${M}/mch_start.s ${M}/mch_trap.s ${M}/mch_vars.s ${M}/mch_xxx.s ${M}/scb.s \
 	${CRT}/cdiv.s ${CRT}/ldiv.s ${CRT}/udiv.s ${CRT}/uldiv.s
-SOBJS=	mch_csv.o mch_start.o mch_trap.o mch_vars.o mch_xxx.o scb.o cdiv.o ldiv.o udiv.o uldiv.o
+SOBJS=	mch_csv.o mch_map.o mch_start.o mch_trap.o mch_vars.o mch_xxx.o scb.o cdiv.o ldiv.o udiv.o uldiv.o
 
 .c.o:
 	${CC} ${CFLAGS} -c $*.c

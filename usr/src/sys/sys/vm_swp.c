@@ -144,7 +144,11 @@ physio(strat, bp, dev, rw, uio)
 		if (u.u_sep)
 			ts = 0;
 		else
+#ifdef z8001
+			ts = (u.u_tsize + 63) & ~077;
+#else
 			ts = (u.u_tsize + 127) & ~0177;
+#endif
 		nb = ((int)iov->iov_base >> 6) & 01777;
 		/*
 		 * Check overlap with text. (ts and nb now
@@ -178,7 +182,13 @@ physio(strat, bp, dev, rw, uio)
 			bp->b_flags = B_BUSY|B_PHYS|B_INVAL|rw;
 			bp->b_dev = dev;
 			nb = ((int)iov->iov_base >> 6) & 01777;
+#ifdef z8001
+			/* the data word of the page; its page number */
+			ts = ((u_short *)MM_UMAPPER)[16 + (nb >> 6)];
+			ts = (((ts >> 8) | ((ts & 0x18) << 5)) << 6) + (nb & 077);
+#else
 			ts = (u.u_sep ? UDSA : UISA)[nb >> 7] + (nb & 0177);
+#endif
 			bp->b_un.b_addr = (caddr_t)((ts << 6) + ((int)iov->iov_base & 077));
 			bp->b_xmem = (ts >> 10) & 077;
 			bp->b_blkno = uio->uio_offset >> PGSHIFT;

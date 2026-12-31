@@ -1,4 +1,4 @@
-"""The kov, setjmp and longjmp of the kernel source (usr/src/sys/z8001/mch_csv.s, mch_xxx.s), run on the board model
+"""The kov, setjmp and longjmp of the kernel source (usr/src/sys/z8001/mch_csv.s, mch_xxx.s, mch_map.s), run on the board model
 with a vectored interrupt before every instruction (plan M3.2; doc/experiments/kernel_overlay proved the idea with a
 copy of its own).  The test program is compiled and linked with the tools of BSD 8000 (ld -k)."""
 import glob
@@ -66,6 +66,7 @@ end kov_start
 """,
     "base.c": """\
 int result, count;
+int cpulvl, upclick;
 int jb[10];
 c1() { result = f5(3, 4); }
 c2() { result = w5() * 10 + f5(1, 2); }
@@ -82,7 +83,7 @@ deep() { jump(); }
 """,
     "three.c": """\
 extern int jb[], count;
-jump() { longjmp(jb); }
+jump() { longjmp(0xBC0, jb); }        /* 0xBC0: the click of the u page of the board model (2F000) */
 h7() { count++; }
 """,
 }
@@ -112,8 +113,17 @@ def built(c1tools, tmp_path_factory):
     src = kbuild.stage_sources(d)
     b = kbuild.Builder(src, kbuild.configure(src), tools)
     b.assym()
-    b.objects(["mch_csv.o", "mch_vars.o", "mch_xxx.o"])
+    b.objects(["mch_csv.o", "mch_map.o", "mch_vars.o", "mch_xxx.o"])
     return b
+
+
+def closed_in_resume():
+    """the instructions of _resume (mch_map.s) before which no interrupt is taken: the ones after "di vi" up to
+    "ei vi", and the one after that"""
+    with open(os.path.join(env.ROOT, "usr", "src", "sys", "z8001", "mch_map.s"), encoding="ascii") as f:
+        body = f.read().split("\n_resume:\n", 1)[1].split("end _resume", 1)[0]
+    lines = [x for x in body.split("\n") if x.startswith("\t")]
+    return lines.index("\tei\tvi") - lines.index("\tdi\tvi") + 1
 
 
 def program(b, harness, edits=()):
@@ -138,7 +148,7 @@ def program(b, harness, edits=()):
         finally:
             with open(path, "w", encoding="ascii") as f:
                 f.write(good)
-    b.kernel.link, saved = ["kov_start.o", "mch_csv.o", "mch_vars.o", "mch_xxx.o", "kov_base.o", "-Z", "kov_one.o",
+    b.kernel.link, saved = ["kov_start.o", "mch_csv.o", "mch_map.o", "mch_vars.o", "mch_xxx.o", "kov_base.o", "-Z", "kov_one.o",
                             "-Z", "kov_two.o", "-Z", "kov_three.o", "-Y"], b.kernel.link
     try:
         b.link("kov.out")
@@ -163,8 +173,9 @@ def test_overlay_calls_and_longjmp_with_an_interrupt_at_each_instruction(built, 
     # f5(3,4) = g6(3) * 10 + 4 = 234; w5() returns 5 + 50 after the longjmp, f5(1,2) = 212
     assert (r1, r2) == (234, 55 * 10 + 212)
     assert (wrong1, bad1, wrong2, bad2) == (0, 0, 0, 0)
-    for n, taken, counted in ((n1, taken1, counted1), (n2, taken2, counted2)):
-        assert taken == counted and taken > n - 5 and n > 50
+    # the second run goes through resume(), which runs with the interrupts off
+    for n, taken, counted, off in ((n1, taken1, counted1, 0), (n2, taken2, counted2, closed_in_resume())):
+        assert taken == counted and off <= n - taken < off + 5 and n > 50
 
 
 def test_counter_a_return_stack_entry_used_before_it_is_reserved(built, harness):

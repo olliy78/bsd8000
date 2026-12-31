@@ -373,7 +373,7 @@ LOCAL INT	split(s)
 
 	LOOP	sigchk(); argp=locstak()+BYTESPERWORD;
 		WHILE (c = *s++, !any(c,ifsnod.namval) && c)
-		DO *argp++ = c OD
+		DO chkstak(argp); *argp++ = c OD
 		IF argp==staktop+BYTESPERWORD
 		THEN	IF c
 			THEN	continue;

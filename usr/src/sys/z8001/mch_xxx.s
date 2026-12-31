@@ -2,11 +2,11 @@
 ! announcement of a message to the U880, registers for a dump.  The routines of later packages are       !
 ! stubs (stubs.c).                                                                                      !
 !                                                                                                       !
-!	setjmp(label)		returns 0; longjmp(label) makes it return 1                              !
+!	setjmp(label)		returns 0; longjmp(u, label) makes it return 1 (mch_map.s)               !
 !	label_t (h/types.h)	pc, r8 to r15, one word: segment of the caller (bits 8 to 14) and the    !
 !				number of entries of the return stack of the overlays (bits 0 to 7)      !
 !                                                                                                       !
-! Both are in the base.  longjmp takes the return stack back to the entries of setjmp and returns in   !
+! It is in the base.  longjmp takes the return stack back to the entries of setjmp and returns in   !
 ! the segment setjmp was called in, which may be an overlay.                                            !
 mch_xxx module
 $NONSEGMENTED
@@ -49,34 +49,6 @@ _setjmp:
 	xor	r2,r2
 	ret
 end _setjmp
-G	_longjmp	PR
-E
-_longjmp:
-	ld	r1,%2(r15)
-	ld	r7,@r1
-	inc	r1,#2
-	ldm	r8,@r1,#8
-	add	r1,#16
-	ld	r2,@r1
-	ld	r3,r2
-	and	r3,#%FF
-	sll	r3,#2
-	add	r3,#MM_KRETSTACK
-	ld	_u+U_KOVSP,r3
-	and	r2,#%7F00
-	inc	r15,#2
-	ldctl	r0,fcw
-	ld	r6,r0
-	set	r6,#15
-	ld	r4,r2
-	ld	r5,#lj1
-	ldctl	fcw,r6
-	jp	@r4
-lj1:
-	ldctl	fcw,r0
-	ldk	r2,#1
-	jp	@r7
-end _longjmp
 ! Interrupt levels (doc/design.md, section 7): level 0 is latch 0 and VIE on, every level n above 0 is !
 ! latch n and VIE off.  Raising: VIE off first, then the latch.  Lowering to 0: the latch first.  Each  !
 ! returns the old level.  An interrupt can only come at level 0, and it leaves the level as it was.     !

@@ -25,10 +25,22 @@ def emulator_disks():
     return found
 
 
-def filesystem(path, unix=None, files=(), blocks=ROOT_BLOCKS):
+def add_init(fs, init):
+    """/etc/init of the tests with nothing to run: it says "init: done" (the root has /etc)"""
+    fs.mkdir("/dev", 0o755)
+    fs.mkdir("/out", 0o755)
+    fs.mknod("/dev/console", "c", 0, 0, 0o600)
+    fs.create("/etc/tests", b"", 0o644)
+    with open(init, "rb") as f:
+        fs.create("/etc/init", f.read(), 0o755)
+
+
+def filesystem(path, unix=None, files=(), blocks=ROOT_BLOCKS, init=None):
     """a root file system: /unix (bytes or a host file, None for none) and `files` [(path, bytes)]"""
     with fs211.FileSystem.mkfs(path, blocks, inodes=256) as fs:
         fs.mkdir("/etc", 0o755)
+        if init is not None:
+            add_init(fs, init)
         if unix is not None:
             if not isinstance(unix, bytes):
                 with open(unix, "rb") as f:

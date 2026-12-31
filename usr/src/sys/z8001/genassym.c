@@ -18,6 +18,8 @@ main()
 	printf("#define U_SSAVE %u\n", &up->u_ssave);
 	printf("#define U_RSAVE %u\n", &up->u_rsave);
 	printf("#define U_KOVSP %u\n", &up->u_kovsp);
+	printf("#define U_NOFAULT %u\n", &up->u_nofault);
+	printf("#define U_CUROV %u\n", &up->u_ovdata.uo_curov);
 	printf("#define U_SIZE %u\n", sizeof(struct user));
 	exit(0);
 }

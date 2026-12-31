@@ -13,6 +13,7 @@ import fs211
 import gide211
 import kboot
 import kbuild
+import libcutil
 import tc
 
 pytestmark = pytest.mark.system
@@ -20,6 +21,7 @@ pytestmark = pytest.mark.system
 VERSION = "2.11 BSD UNIX (BSD 8000): BSD8000"
 M8KBOOT_LIMIT = 60288           # M8KBOOT: the file ends at or below EB80
 STAGE = 'gscreen "halt" 600000000'
+UP = 'gscreen "init: done" 900000000'
 
 
 @pytest.fixture(scope="module")
@@ -31,6 +33,15 @@ def build(tmp_path_factory, chain, name, edits=None):
     d = tmp_path_factory.mktemp(name)
     kbuild.build(str(d), chain, edits=edits)
     return str(d / "boot"), str(d / "unix")
+
+
+INIT = []                       # the host path of /etc/init, set by the fixture below
+
+
+@pytest.fixture(scope="module", autouse=True)
+def init(tmp_path_factory, chain):
+    lib = libcutil.Libc(str(tmp_path_factory.mktemp("lib")))
+    INIT[:] = [lib.program("init", [os.path.join(env.ROOT, "tests", "data", "kernel", "init.c")])]
 
 
 @pytest.fixture(scope="module")
@@ -45,13 +56,14 @@ def boot(tmp_path, loader, image, em="em1024+mapper", options=(), after=(STAGE, 
 
 
 def image(tmp_path, unix, files=()):
-    return bootdisk.filesystem(str(tmp_path / "root.fs"), unix, files)
+    return bootdisk.filesystem(str(tmp_path / "root.fs"), unix, files, init=INIT[0])
 
 
 def started(screen, mem=1048576):
     assert VERSION in screen
     assert "phys mem  = %d\n" % mem in screen
-    assert "panic: saveseg5f" in screen             # the first function of M3.4
+    assert "init: done" in screen                   # the root is mounted and /etc/init ran from it
+    assert "panic" not in screen
 
 
 def test_size_of_the_boot_program(kernel):
@@ -70,7 +82,7 @@ def test_size_of_the_boot_program(kernel):
                                          ("em1024+mapper", 1048576, 4711), ("em1024+mapper+4m", 65472 * 64, 123456)])
 def test_boot_from_disk(tmp_path, kernel, em, mem, memseed):
     options = ["--em-zufall", str(memseed)] if memseed else []
-    started(boot(tmp_path, kernel[0], image(tmp_path, kernel[1]), em=em, options=options), mem)
+    started(boot(tmp_path, kernel[0], image(tmp_path, kernel[1]), em=em, options=options, after=(UP, "screen")), mem)
 
 
 def test_unix_behind_many_entries(tmp_path, kernel):
@@ -82,10 +94,12 @@ def test_unix_behind_many_entries(tmp_path, kernel):
             fs.create(name, data, 0o644)
         with open(kernel[1], "rb") as f:
             fs.create("/unix", f.read(), 0o755)
+        fs.mkdir("/etc", 0o755)
+        bootdisk.add_init(fs, INIT[0])
     with fs211.FileSystem.open(path) as fs:
         assert fs.stat("/").size > 4 * 1024
     with open(path, "rb") as f:
-        started(boot(tmp_path, kernel[0], f.read()))
+        started(boot(tmp_path, kernel[0], f.read(), after=(UP, "screen")))
 
 
 def stopped(tmp_path, kernel, data, message, **kw):
@@ -168,4 +182,4 @@ def test_counter(tmp_path_factory, tmp_path, chain, name):
     path, old, new = BROKEN[name]
     broken = build(tmp_path_factory, chain, "broken", {path: [(old, new)]})
     with pytest.raises(AssertionError):
-        started(boot(tmp_path, broken[0], image(tmp_path, broken[1]), after=("g 300000000", "screen")))
+        started(boot(tmp_path, broken[0], image(tmp_path, broken[1]), after=("g 600000000", "screen")))

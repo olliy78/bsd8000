@@ -171,19 +171,9 @@ def level_scenarios(k):
     return out
 
 
-# trap() and hardclock() save and restore the mapping of the kernel window as PL500 does: functions of work
-# package M3.4
-NOMAP = [('savemap() { panic("savemap"); }', "savemap() {}"), ('restormap() { panic("restormap"); }', "restormap() {}")]
-
-
 @pytest.fixture(scope="module")
 def kernel(tmp_path_factory, chain, harness):
     return Kernel(tmp_path_factory.mktemp("mch"), chain.tools, harness)
-
-
-@pytest.fixture(scope="module")
-def nomap(tmp_path_factory, chain, harness):
-    return Kernel(tmp_path_factory.mktemp("nomap"), chain.tools, harness, edits={"sys/z8001/stubs.c": NOMAP})
 
 
 def bound(k):
@@ -193,8 +183,8 @@ def bound(k):
     return sum(graph.depth(region, roots)[0] for roots in (kcalls.ROOTS, kcalls.INTERRUPTS))
 
 
-def test_an_interrupt_at_each_instruction_of_spl_and_splx(nomap):
-    out = nomap.run(level_scenarios(nomap))
+def test_an_interrupt_at_each_instruction_of_spl_and_splx(kernel):
+    out = kernel.run(level_scenarios(kernel))
     for name, level in LEVELS:
         for old in (0, 7):
             r = out["%s.%d" % (name, old)]
@@ -211,29 +201,28 @@ def user(k, code, sweep=False):
         "pc=1:0", "fcw=1800", "stop=1:%x" % (2 * len(code)), "r=e:2222", "sweep=%d" % sweep]
 
 
-def test_system_call_with_an_interrupt_at_each_instruction(nomap):
+def test_system_call_with_an_interrupt_at_each_instruction(kernel):
     """sc #20 (getpid) of a user program: trap entry, syscall(), the way out"""
-    r = nomap.run({"getpid": user(nomap, [0x7F14], sweep=True)})["getpid"]
+    r = kernel.run({"getpid": user(kernel, [0x7F14], sweep=True)})["getpid"]
     clean(r)
     assert (r.r[2], r.seg, r.sig) == (5, 1, 0), r.line
     assert r.r[4:14] == [0x1100 + i for i in range(4, 14)] and r.r[0:2] == [0x1100, 0x1101], r.line
     assert (r.r14, r.r15, r.rr15, r.kovsp) == (0x2222, 0xFF00, 0xFFFE, KRET), r.line
-    assert 0 < r.maxret <= bound(nomap), (r.maxret, bound(nomap))
-    print("return stack: %d entries, computed bound %d" % (r.maxret, bound(nomap)))
+    assert 0 < r.maxret <= bound(kernel), (r.maxret, bound(kernel))
+    print("return stack: %d entries, computed bound %d" % (r.maxret, bound(kernel)))
 
 
-def test_printf_with_an_interrupt_at_each_instruction(nomap):
-    scenario = nomap.state(0) + ["b=%x:%x" % (FMT + i, c) for i, c in enumerate(b"x=%d\n\0")] + stub(
-        call(nomap["printf"], FMT, 7) + [NOP, NOP, HALT]) + ["pc=0:%x" % STUB, "fcw=5000", "sweep=1"]
-    r = nomap.run({"printf": scenario})["printf"]
+def test_printf_with_an_interrupt_at_each_instruction(kernel):
+    scenario = kernel.state(0) + ["b=%x:%x" % (FMT + i, c) for i, c in enumerate(b"x=%d\n\0")] + stub(
+        call(kernel["printf"], FMT, 7) + [NOP, NOP, HALT]) + ["pc=0:%x" % STUB, "fcw=5000", "sweep=1"]
+    r = kernel.run({"printf": scenario})["printf"]
     clean(r)
     assert r.console == "x=7\\n\\r", r.line
-    assert r.kovsp == KRET and 0 < r.maxret <= bound(nomap), r.line
+    assert r.kovsp == KRET and 0 < r.maxret <= bound(kernel), r.line
 
 
 # every clock message wants the processor; the switch itself (M3.4) only clears the wish
-SWITCH = {"sys/z8001/stubs.c": NOMAP,
-          "sys/z8001/clock.c": [("\tcnpoll();\n}", "\tcnpoll();\n\t{ extern int runrun; runrun = 1; }\n}")],
+SWITCH = {"sys/z8001/clock.c": [("\tcnpoll();\n}", "\tcnpoll();\n\t{ extern int runrun; runrun = 1; }\n}")],
           "sys/z8001/trap.c": [("setrq(u.u_procp);", ";"), ("swtch();\n\t}\n\tif (u.u_prof", "runrun = 0;\n\t}\n\tif (u.u_prof")]}
 
 
@@ -257,9 +246,9 @@ def test_counter_no_second_look_at_runrun(tmp_path_factory, chain, harness):
 TRAPS = {"privileged": ([HALT], SIGILL), "epu": ([0x8E00, 0x0000], SIGILL), "unmapped": ([0x6100, 0x2000], SIGSEGV)}
 
 
-def test_each_trap_of_a_user_program(nomap):
+def test_each_trap_of_a_user_program(kernel):
     """the signal of design.md, registers kept, one clock interrupt at any instruction"""
-    out = nomap.run({name: user(nomap, code, sweep=True) for name, (code, _) in TRAPS.items()})
+    out = kernel.run({name: user(kernel, code, sweep=True) for name, (code, _) in TRAPS.items()})
     for name, (_, signal) in TRAPS.items():
         r = out[name]
         clean(r)

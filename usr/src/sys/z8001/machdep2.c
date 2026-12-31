@@ -1,6 +1,5 @@
 /*
- * BSD 8000: of sys/pdp/machdep2.c the first part of startup() and boot().  The sizing of memory,
- * the core map and the windows of startup() are work package M3.4; initdisklabels() is M3.5.
+ * BSD 8000: of sys/pdp/machdep2.c startup() and boot().  initdisklabels() is in md.c.
  */
 
 #include "param.h"
@@ -14,6 +13,13 @@
 #include "buf.h"
 #include "reboot.h"
 #include "systm.h"
+#include "map.h"
+#include "clist.h"
+#include "namei.h"
+#include "mount.h"
+#include "callout.h"
+#include "text.h"
+#include "file.h"
 
 #define	MAXCLICKS	65472		/* a click count is an int: 4 MB less one page */
 
@@ -26,20 +32,112 @@ bool_t	sep_id = 1;		/* separate I and D: always */
 int	cpulvl = 7;		/* the interrupt level: that of the start code */
 int	regsave[16];
 
+size_t	physmem;		/* clicks of memory */
+segm	seg5;			/* the normal SEG5: no access */
+u_int	upclick;		/* the u page that is mapped: *ka6 */
+
 extern	char version[];
-extern	size_t	physmem;
+extern	memaddr	bpaddr;		/* init_main.c */
+
+/*
+ * The pages of the boot program behind the data of the kernel: B000 to FFFF of physical memory
+ * (machine/bootcon.h) are free once the kernel runs.
+ */
+#define	BOOTAREA	((memaddr)((MM_SEG5 / MM_PAGE) * 64))
+#define	BOOTCLICKS	((u_int)((16 - MM_SEG5 / MM_PAGE) * 64))
 
 startup()
 {
+	register memaddr i, freebase;
 	u_long n;
 
-	n = (u_long)bootpages * (MM_PAGE / 64);
-	physmem = n > MAXCLICKS ? MAXCLICKS : n;
-
 	printf("\n%s\n", version);
-	printf("phys mem  = %D\n", ctob((long)physmem));
 
 	saveseg5(seg5);		/* must be done before clear() is called */
+	/*
+	 * What the boot program left in the windows goes: SEG5, SEG6 and the reserve below the
+	 * u page are invalid.
+	 */
+	normalseg5();
+	setwinu(0);
+	tblput(MM_KSEG, (u_int)MM_RESERVE, 0);	/* the constant is a long */
+	if (REMAP_AREA > SEG5)
+		panic("remap > SEG5");
+	upclick = bootupage * (MM_PAGE / 64);
+	ka6 = &upclick;
+
+	/*
+	 * Zero and free all of core: behind the u page of process 0, and the pages of the boot
+	 * program.
+	 */
+	n = (u_long)bootpages * (MM_PAGE / 64);
+	physmem = n > MAXCLICKS ? MAXCLICKS : n;
+	freebase = bootfree * (MM_PAGE / 64);
+	maxmem = physmem - freebase;
+	clear(BOOTAREA, BOOTCLICKS);
+	clear(freebase, physmem - freebase);
+	mfree(coremap, physmem - freebase, freebase);
+	mfree(coremap, BOOTCLICKS, BOOTAREA);
+
+	procNPROC = proc + nproc;
+	textNTEXT = text + ntext;
+	inodeNINODE = inode + ninode;
+	fileNFILE = file + nfile;
+
+#ifdef UCB_CLIST
+#define C	(nclist * sizeof(struct cblock))
+	if ((clststrt = malloc(coremap, btoc(C))) == 0)
+		panic("clists");
+#undef C
+#endif
+
+#ifdef EXTERNALITIMES
+#define C (btoc(ninode * sizeof (struct icommon2)))
+	if ((xitimes = malloc(coremap, C)) == 0)
+		panic("xitimes");
+	xitdesc = ((C - 1) << 8) | RW;
+#undef C
+#endif
+
+	{
+	register int B;
+
+	nchsize = 8192 / sizeof(struct namecache);
+	if (nchsize > (ninode * 11 / 10))
+		nchsize = ninode * 11 / 10;
+	B = (btoc(nchsize * sizeof(struct namecache)));
+	if ((nmidesc.se_addr = malloc(coremap, B)) == 0)
+		panic("nmidesc");
+	nmidesc.se_desc = ((B - 1) << 8) | RW;
+	namecache = (struct namecache *)SEG5;
+	}
+
+#define B	(size_t)(((long)nbuf * (MAXBSIZE)) / ctob(1))
+	if ((bpaddr = malloc(coremap, B)) == 0)
+		panic("buffers");
+#undef B
+
+	loginit();
+
+	/*
+	 * A struct xmount for each mount, several in a page (XMOUNT in mount.h).
+	 */
+#define	C	(btoc(sizeof (struct xmount)))
+	for (i = 0; i < NMOUNT; i++) {
+		if (i % (64 / C) == 0 && (freebase = malloc(coremap, 64)) == 0)
+			panic("xmount");
+		mount[i].m_extern = freebase + (i % (64 / C)) * C;
+	}
+#undef	C
+
+	(void) initdisklabels();
+
+	/*
+	 * Initialize callouts
+	 */
+	callfree = callout;
+	for (i = 1; i < ncallout; i++)
+		callout[i-1].c_next = &callout[i];
 }
 
 /*

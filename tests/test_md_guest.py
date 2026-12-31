@@ -1,5 +1,5 @@
 """The disk driver on the whole machine (plan M3.5, without M3.4): a kernel whose startup() runs tests/data/md/mdtry.c
-in the place of the first function of M3.4, booted from a GIDE disk.  The data are compared with the disk image on the
+in the place of initdisklabels() (memory is set up, no process exists yet), booted from a GIDE disk.  The data are compared with the disk image on the
 host and with dumps of physical memory; errors come from the unchanged U880 program."""
 import os
 import re
@@ -28,16 +28,9 @@ def pattern(seed, n):
 def edits(extra=None):
     with open(os.path.join(env.ROOT, "tests", "data", "md", "mdtry.c"), encoding="ascii") as f:
         code = f.read()
-    out = {"sys/z8001/machdep2.c": [("saveseg5(seg5);\t\t/* must be done before clear() is called */", "mdtry();"),
+    out = {"sys/z8001/machdep2.c": [("(void) initdisklabels();", "mdtry();"),
                                     ("/*\n * The registers: of the caller", code + "/*\n * The registers: of the caller"),
                                     ('#include "systm.h"', '#include "systm.h"\n#include "disklabel.h"\n#include "disk.h"')]}
-    # the interrupt handlers call savemap() and restormap() of M3.4: nothing to save without its windows
-    with open(os.path.join(env.ROOT, "usr/src/sys/z8001/stubs.c"), encoding="ascii") as f:
-        stubs = f.read()
-    nomap = [(old, old.split(" {")[0] + " {}") for old in ('savemap() { panic("savemap"); }',
-                                                           'restormap() { panic("restormap"); }') if old in stubs]
-    if nomap:
-        out["sys/z8001/stubs.c"] = nomap
     for name, changes in (extra or {}).items():
         out[name] = out.get(name, []) + changes
     return out

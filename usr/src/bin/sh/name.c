@@ -262,6 +262,9 @@ LOCAL STRING	staknam(n)
 {
 	REG STRING	p;
 
+#ifdef z8001
+	needbrk(staktop+length(n->namid)+length(n->namval)+1);
+#endif
 	p=movstr(n->namid,staktop);
 	p=movstr("=",p);
 	p=movstr(n->namval,p);

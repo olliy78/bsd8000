@@ -1,4 +1,4 @@
-/* TEST ONLY (tests/test_md_guest.py): startup() calls mdtry() in the place of the first function of M3.4.
+/* TEST ONLY (tests/test_md_guest.py): startup() calls mdtry() in the place of initdisklabels().
  * The requests go through mdstrategy() with buffers of this file (physical = data space) or at fixed
  * physical addresses above the kernel; the disk interrupt ends them while idle() waits. */
 static struct buf tb[4];

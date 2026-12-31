@@ -53,7 +53,8 @@ status byte as its high byte and the vector as its low byte.
 
 ## Disks
 
-Driver `z8001/md.c`, boot program `z8001stand/load.c`.  "measured" in this section: `tests/test_md_guest.py` (the
+Driver `z8001/md.c`, boot program `z8001stand/load.c`.  Root mount, file system and raw transfers of user processes,
+swapping and errors under a mounted file system are measured by `tests/test_md_root.py`.  "measured" in this section: `tests/test_md_guest.py` (the
 driver) and `tests/test_boot.py` (the boot program), both on GIDE drives of the emulated machine.  Floppy units have
 not been used by BSD 8000: everything about them is "doc".
 

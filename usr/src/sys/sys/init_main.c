@@ -243,8 +243,13 @@ main()
 	 */
 	if (newproc(0)) {
 		expand((int)btoc(szicode), S_DATA);
+#ifdef z8001
+		expand((int)SSIZE, S_STACK);	/* the stack is whole pages */
+		estabur((u_int)0, (u_int)btoc(szicode), (u_int)SSIZE, 0, RO);
+#else
 		expand((int)1, S_STACK);	/* one click of stack */
 		estabur((u_int)0, (u_int)btoc(szicode), (u_int)1, 0, RO);
+#endif
 		copyout((caddr_t)icode, (caddr_t)0, szicode);
 		/*
 		 * return goes to location 0 of user init code

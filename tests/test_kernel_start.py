@@ -1,6 +1,6 @@
 """The kernel runs on the emulated A5120.16 with the EM1024 and its mapper (plan M3.3): boot program, start code,
-the version and memory lines of PL500, the panic of the first function of work package M3.4; the clock and the
-console with variants of the kernel built through the `edits` of kbuild.  Each run takes 8 to 30 seconds."""
+the version line of PL500 and, after startup() of M3.4, without a usable root (the boot device of a preloaded kernel is 0, a floppy without swap) the panic of PL500; the clock
+and the console with variants of the kernel built through the `edits` of kbuild.  Each run takes 8 to 30 seconds."""
 import os
 import re
 import struct
@@ -18,7 +18,9 @@ pytestmark = pytest.mark.system
 VERSION = "2.11 BSD UNIX (BSD 8000): BSD8000"
 CYCLES_PER_TICK = 49152         # 2.4576 MHz machine clock, 50 Hz
 TICKS = int(os.environ.get("BSD8000_TICKS", 2000))
-PANIC_LINES = ("panic: saveseg5f", "halting")
+# main() finds no swap partition on the floppy of unit 0 and panics before it prints the memory lines (they follow the
+# mount of the root): the memory size is read from physmem in memory
+PANIC_LINES = ("panic: swsiz", "halting")
 START = 'gscreen "halting" 200000000'
 
 
@@ -44,6 +46,16 @@ def start(tmp_path, kernel, after=(START, "screen"), **kw):
     return log, kboot.screen(log)
 
 
+def save_physmem(kernel, path):
+    """-> the debugger command that writes physmem of the running kernel (data: physical 0 on) to a file"""
+    return "save %s em:%X 2" % (path, symbol(kernel[1], "_physmem"))
+
+
+def clicks(path):
+    with open(path, "rb") as f:
+        return struct.unpack(">H", f.read())[0]
+
+
 def symbol(unix, name):
     for s in aout.read(open(unix, "rb").read()).symbols:
         if s.name == name:
@@ -51,41 +63,51 @@ def symbol(unix, name):
     raise KeyError(name)
 
 
-def started(screen, mem=1048576):
+def started(screen, physmem, mem=1048576):
     assert VERSION in screen
-    assert "phys mem  = %d\n" % mem in screen
+    assert physmem * 64 == mem, "startup() found %d bytes of memory" % (physmem * 64)
     for line in PANIC_LINES:
         assert line in screen
     assert re.search(r"r0 [0-9A-F]+ r1 .* r7 [0-9A-F]+\s*\n\s*r8 .* r15 [0-9A-F]+", screen), "no register dump"
 
 
 def test_start(tmp_path, kernel):
-    _, screen = start(tmp_path, kernel)
-    started(screen)
+    _, screen = start(tmp_path, kernel, after=(START, "screen", save_physmem(kernel, tmp_path / "physmem")))
+    started(screen, clicks(tmp_path / "physmem"))
 
 
 @pytest.mark.parametrize("random_seed", [1, 4711, 123456])
 def test_start_with_random_memory_and_mapper(tmp_path, kernel, random_seed):
-    _, screen = start(tmp_path, kernel, options=["--em-zufall", str(random_seed)])
-    started(screen)
+    _, screen = start(tmp_path, kernel, options=["--em-zufall", str(random_seed)],
+                      after=(START, "screen", save_physmem(kernel, tmp_path / "physmem")))
+    started(screen, clicks(tmp_path / "physmem"))
 
 
 def test_warm_start(tmp_path, kernel):
     """reset of the machine after a run: memory and mapper keep what the first kernel left"""
     run = kboot.Run(tmp_path, kernel[0], kernel[1])
-    again = [START, "screen", "reset", 'gscreen "A>" 300000000', "screen"] + run.start() + [START, "screen"]
+    again = ([START, "screen", save_physmem(kernel, tmp_path / "first"), "reset", 'gscreen "A>" 300000000', "screen"]
+             + run.start() + [START, "screen", save_physmem(kernel, tmp_path / "second")])
     log = run.run(again)
     screens = ["\n".join(x) for x in kboot.screens(log)]      # the waits of the script show screens too
     first = next(i for i, x in enumerate(screens) if "halting" in x)
     empty = next(i for i, x in enumerate(screens) if i > first and "halting" not in x)
     assert empty < len(screens) - 1, "no second run"
-    started(screens[first])
-    started(screens[-1])
+    started(screens[first], clicks(tmp_path / "first"))
+    started(screens[-1], clicks(tmp_path / "second"))
 
 
 def test_start_with_4_mb(tmp_path, kernel):
-    _, screen = start(tmp_path, kernel, em="em1024+mapper+4m")
-    started(screen, mem=65472 * 64)
+    _, screen = start(tmp_path, kernel, em="em1024+mapper+4m",
+                      after=(START, "screen", save_physmem(kernel, tmp_path / "physmem")))
+    started(screen, clicks(tmp_path / "physmem"), mem=65472 * 64)
+
+
+def test_the_memory_disk_of_the_tests_is_not_delivered(kernel):
+    """tests/data/kernel/md.c goes into variants of the kernel only: the delivered one has z8001/md.c"""
+    with open(kernel[1], "rb") as f:
+        unix = f.read()
+    assert b"mdroot\0" in unix and b"md: bad transfer" not in unix
 
 
 def test_counter_no_mapper(tmp_path, kernel):
@@ -106,19 +128,16 @@ def test_panic_on_purpose(tmp_path_factory, tmp_path, tools):
               {"sys/z8001/machdep2.c": [("saveseg5(seg5);", 'panic("on purpose");')]})
     _, screen = start(tmp_path, k)
     assert "panic: on purpose" in screen and "halting" in screen
-    assert "panic: saveseg5f" not in screen
+    assert "panic: swsiz" not in screen
 
 
-# variants that reach the idle loop: the clock counts, the windows of M3.4 are not there yet
+# variants that reach the idle loop from the start of startup(): the clock counts
 COUNT = [("static int clockon;", "static int clockon;\nlong nticks;"),
          ("while (clockon && n-- > 0)", "while (clockon && n-- > 0 && ++nticks)")]
-NOMAP = [('savemap() { panic("savemap"); }', "savemap() {}"), ('restormap() { panic("restormap"); }', "restormap() {}")]
-
-
 def loop(body):
     return {"sys/z8001/machdep2.c": [("saveseg5(seg5);", "{ extern int noproc; register int s; noproc = 1; "
                                       "clkstart(); (void) _spl0(); for (;;) { %s } }" % body)],
-            "sys/z8001/clock.c": COUNT, "sys/z8001/stubs.c": NOMAP}
+            "sys/z8001/clock.c": COUNT}
 
 
 STEPS = 60              # ticks: longer than the time level 7 is held

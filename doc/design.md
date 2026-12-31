@@ -110,7 +110,7 @@ boot program, as on the PDP-11, and the U880 side stays unchanged.  The boot pro
 * `u_uisa` and `u_uisd` stay as prototypes in clicks, sixteen pages each for text and data; `sureg()` makes the mapper words from them.
 * **Overflow:** the lowest words of the stack hold a pattern; `swtch()` and the end of each trap check it and panic.  Below the u page is an invalid page.
 * **Depth:** MUTOS-plus uses 332 bytes at most (*doc*).  2.11BSD goes deeper (`namei`, `sysctl`); measured in M3 with a filled stack.
-  If fewer than 256 bytes stay free, page E becomes part of the u area (8 KB per process).
+  If fewer than 256 bytes stay free, page E becomes part of the u area (8 KB per process).  *Measured* (M3.4, the programs of `tests/test_kernel_measure.py`): 898 bytes stay free.
 * `KScall` of the network shares this stack; its 3,072 bytes (`net_supervisor.md`) need the second page.  That is decided with the network.
 
 ## 6. Interfaces (M2.4)

@@ -51,6 +51,38 @@ sbrk()
  * grow the stack to include the SP
  * true return if successful.
  */
+#ifdef z8001
+/*
+ * The stack ends at FFFF and is whole pages, the lowest one a warning page: an access to it is
+ * done and traps, and trap() calls grow() to put a page below it.
+ */
+grow(sp)
+	register unsigned sp;
+{
+	register u_int size, si;
+
+	/* the pages from sp up, and one for the warning */
+	size = (btoc((u_int)-sp) + SINCR - 1) & ~(SINCR - 1);
+	if (size <= u.u_ssize - SINCR)
+		return (0);
+	size += SINCR;
+	for (;;) {
+		si = size - u.u_ssize;
+		if ((u.u_rlimit[RLIMIT_STACK].rlim_cur == RLIM_INFINITY ||
+		    size <= btoc(u.u_rlimit[RLIMIT_STACK].rlim_cur)) &&
+		    estabur(u.u_tsize, u.u_dsize, size, u.u_sep, RO) == 0)
+			break;
+		/* at the limit: without a page to spare */
+		size -= SINCR;
+		if (size <= u.u_ssize)
+			return (0);
+	}
+	expand(size, S_STACK);
+	u.u_ssize = size;
+	clear(u.u_procp->p_saddr, si);
+	return (1);
+}
+#else
 grow(sp)
 	register unsigned sp;
 {
@@ -82,7 +114,160 @@ grow(sp)
 	clear(u.u_procp->p_saddr, si);
 	return (1);
 }
+#endif
 
+#ifdef z8001
+/*
+ * BSD 8000: the same three functions for the mapper (doc/memory.md).  A prototype describes one
+ * page of 4 KB, sixteen for instructions (u_uisa[0..15]) and sixteen for data (u_uisa[16..31]);
+ * without separate I and D the two halves are equal.  u_uisa holds the offset in clicks in text,
+ * data or stack, u_uisd the access and TX, ED (stack) or WZ (the warning page); 0: no page.
+ */
+#define	NPAGE	16		/* pages of the 64 KB of an address space */
+#define	PCLICK	64		/* clicks of a page */
+
+estabur(nt, nd, ns, sep, xrw)
+	u_int nt, nd, ns;
+	int sep, xrw;
+{
+	register int i, n;
+	register short *ap, *dp;
+	u_int ts;
+
+	if (u.u_ovdata.uo_ovbase && nt)
+		ts = u.u_ovdata.uo_dbase;
+	else
+		ts = nt;
+	/* one page stays free below the stack: what runs out of it must not find the data */
+	if (sep) {
+		if (ctos(ts) > NPAGE || ctos(nd) + ctos(ns) >= NPAGE)
+			goto nomem;
+	} else
+		if (ctos(ts) + ctos(nd) + ctos(ns) >= NPAGE)
+			goto nomem;
+	if (u.u_ovdata.uo_ovbase && nt)
+		ts = u.u_ovdata.uo_ov_offst[NOVL];
+	if (ts + nd + ns + USIZE > maxmem) {
+nomem:		u.u_error = ENOMEM;
+		return (-1);
+	}
+	ap = u.u_uisa;
+	dp = u.u_uisd;
+	for (i = 0; i < 2 * NPAGE; i++)
+		ap[i] = dp[i] = 0;
+	/* text; the pages of the overlays are filled by choverlay() */
+	n = ctos(nt);
+	for (i = 0; i < n; i++) {
+		ap[i] = i * PCLICK;
+		dp[i] = xrw | TX;
+	}
+	/* data, behind the text if the spaces are one */
+	i = sep ? NPAGE : (u.u_ovdata.uo_ovbase && nt ?
+	    u.u_ovdata.uo_ovbase + u.u_ovdata.uo_nseg : ctos(ts));
+	for (n = 0; n < ctos(nd); n++, i++) {
+		ap[i] = n * PCLICK;
+		dp[i] = RW;
+	}
+	/* stack, at the top, its lowest page first */
+	i = (sep ? 2 * NPAGE : NPAGE) - ctos(ns);
+	for (n = 0; n < ctos(ns); n++, i++) {
+		ap[i] = n * PCLICK;
+		dp[i] = n ? RW | ED : RW | ED | WZ;
+	}
+	if (!sep)
+		for (i = 0; i < NPAGE; i++) {
+			ap[NPAGE + i] = ap[i];
+			dp[NPAGE + i] = dp[i];
+		}
+	sureg();
+	return (0);
+}
+
+/*
+ * Make the mapper words of segment 1 from the prototypes and the place of the process, keep them in
+ * the u page, and the table of the overlays for the fast path of sc #255 (mch_trap.s).
+ */
+sureg()
+{
+	register int i;
+	register u_int w;
+	u_int click, taddr, daddr, saddr;
+	register u_int *tab;
+	struct text *tp;
+
+	taddr = daddr = u.u_procp->p_daddr;
+	saddr = u.u_procp->p_saddr;
+	if ((tp = u.u_procp->p_textp) != NULL)
+		taddr = tp->x_caddr;
+	for (i = 0; i < 2 * NPAGE; i++) {
+		w = 0;
+		if (u.u_uisd[i]) {
+			click = u.u_uisa[i] + (u.u_uisd[i] & TX ? taddr :
+			    (u.u_uisd[i] & ED ? saddr : daddr));
+			w = PGWORD(click >> 6, (u.u_uisd[i] & ACCESS) == RW ?
+			    PT_V|PT_W : PT_V);
+			if (u.u_uisd[i] & WZ)
+				w |= PT_X;
+		}
+		/* the overlay pages are written by choverlay() */
+		if (w == 0 && u.u_ovdata.uo_ovbase && (u.u_uisd[0] & TX) &&
+		    (i % NPAGE) >= u.u_ovdata.uo_ovbase &&
+		    (i % NPAGE) < u.u_ovdata.uo_ovbase + u.u_ovdata.uo_nseg &&
+		    (i < NPAGE || !u.u_sep))
+			continue;
+		setuser(i, w);
+	}
+	/*
+	 * No text when called from core().
+	 */
+	tab = (u_int *)MM_UOVTAB;
+	tab[2 * NOVL] = 0;
+	if (u.u_ovdata.uo_ovbase && (u.u_uisd[0] & TX)) {
+		for (i = 1; i <= NOVL; i++) {
+			tab[2 * i - 2] = taddr + u.u_ovdata.uo_ov_offst[i - 1];
+			tab[2 * i - 1] = ctos(u.u_ovdata.uo_ov_offst[i] -
+			    u.u_ovdata.uo_ov_offst[i - 1]);
+		}
+		tab[2 * NOVL] = u.u_ovdata.uo_nseg;
+		tab[2 * NOVL + 1] = u.u_ovdata.uo_ovbase |
+		    (u.u_sep ? 0 : 0x100);
+		choverlay(u.u_uisd[0] & ACCESS);
+	}
+}
+
+/*
+ * Map the overlay uo_curov (0: none) in the pages behind the base.  Only mapper words are changed.
+ */
+choverlay(xrw)
+	int xrw;
+{
+	register int i;
+	register u_int w, page;
+	int n, pages, root;
+	u_int taddr;
+
+	taddr = u.u_procp->p_daddr;
+	if (u.u_procp->p_textp != NULL)
+		taddr = u.u_procp->p_textp->x_caddr;
+	n = u.u_ovdata.uo_curov;
+	pages = 0;
+	page = 0;
+	if (n) {
+		page = (taddr + u.u_ovdata.uo_ov_offst[n - 1]) >> 6;
+		pages = ctos(u.u_ovdata.uo_ov_offst[n] -
+		    u.u_ovdata.uo_ov_offst[n - 1]);
+	}
+	root = u.u_ovdata.uo_ovbase;
+	for (i = 0; i < u.u_ovdata.uo_nseg; i++) {
+		w = 0;
+		if (i < pages)
+			w = PGWORD(page + i, xrw == RW ? PT_V|PT_W : PT_V);
+		setuser(root + i, w);
+		if (!u.u_sep)
+			setuser(root + i + NPAGE, w);
+	}
+}
+#else
 /*
  * Set up software prototype segmentation registers to implement the 3
  * pseudo text, data, stack segment sizes passed as arguments.  The
@@ -308,3 +493,4 @@ choverlay(xrw)
 	}
 #endif !NONSEPARATE
 }
+#endif

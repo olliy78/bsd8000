@@ -1,9 +1,9 @@
 # Building and starting the kernel (M3.2, M3.3, M3.5)
 
 The kernel of BSD 8000 configures, compiles, links and starts on the emulated A5120.16 with the EM1024 and its mapper: boot program,
-start code, `main()`, the first lines of PL500 on the console, then the panic of the first function of M3.4.  Everything that M3.4 and
-M5.3 write is a stub that calls `panic()` with its name.  The disk driver and the boot program that reads `/unix` from the disk are
-there (M3.5).
+start code, `main()`, `startup()`, the mount of the root file system and `/etc/init`.  What M5.3 writes (crash dumps) is a stub that
+calls `panic()` with its name.  The disk driver and the boot program that reads `/unix` from the disk are M3.5; memory, mapping and
+process switch: `memory.md`.
 
 ## How to build
 
@@ -38,20 +38,17 @@ and appends `Make.z8unix` to the Makefile.  Without it the output is that of PL5
 
 | | text in the modules | in `unix`, rounded to 4,096 | limit | free below the limit |
 |---|---|---|---|---|
-| base | 32,938 + 160 thunks of 12 bytes = 34,858 | 36,864 | 40,960 | 6,102 |
-| overlay 1 (segment 5) | 20,644 | 24,576 | 24,576 | 3,932 |
-| overlay 2 (segment 6) | 13,570 | 16,384 | 24,576 | 11,006 |
-| overlay 3 (segment 7) | 21,712 | 24,576 | 24,576 | 2,864 |
-| data + BSS (from 0000) | 4,924 + 17,726 = 22,650 | | 45,056 | 22,406 |
+| base | 32,826 + 170 thunks of 12 bytes = 34,866 | 36,864 | 40,960 | 6,094 |
+| overlay 1 (segment 5) | 21,074 | 24,576 | 24,576 | 3,502 |
+| overlay 2 (segment 6) | 17,482 | 20,480 | 24,576 | 7,094 |
+| overlay 3 (segment 7) | 21,762 | 24,576 | 24,576 | 2,814 |
+| data + BSS (from 0000) | 4,788 + 17,728 = 22,516 | | 45,056 | 22,540 |
 
-The disk driver `md.o` is 2,010 bytes of text in the base (44 data, 10 BSS; its bounce sector is 512 bytes of BSS as a common
-symbol).  The boot program has 3,260 bytes of text, 310 of data and 3,130 of BSS (M8KBOOT: at most 60,288 bytes of file).  `checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS
-above B000.
-
-### What is still missing (*assumed*)
-
-Copy routines, process switch and windows (M3.4) have to be in the base or are called often; 6 KB are free there
-and 17 KB in the overlays.  The floating point emulation of MUTOS-plus is not taken over: a floating point instruction gives SIGILL.
+`checksys` refuses a base over 40 KB, an overlay over 24 KB, a fourth overlay and data and BSS above B000; `tests/test_kernel.py`
+asks for 2 KB of reserve on top.  With M3.4 and M3.5 the base had grown to 38,030 bytes, which is ten pages; `sys_inode` moved
+to overlay 2 (M3.5).  The disk driver `md.o` is about 2,000 bytes of text in the base.  The boot program has 3,570 bytes in its
+file (M8KBOOT: at most 60,288).  The floating point emulation of MUTOS-plus is not taken over: a floating point instruction
+gives SIGILL.
 
 ## Which module is where
 
@@ -60,8 +57,9 @@ pointers.  `tools/kcalls.py --propose` searches (local search, fixed seed) for a
 limit of 30,000 bytes for the base and 22,000 for an overlay.  Fixed in the base: `kern_synch`, `kern_clock`, `ufs_bio`, `tty`,
 `subr_prf`, `vm_swap`, `vm_swp` and all machine dependent objects.  The result stands in `conf/Make.z8unix`.
 
-*Measured:* 107 of 1,822 call sites go through a thunk; 160 thunks.  The distribution does not follow subjects (for example
-`init_main` is in overlay 1); it is to be recomputed when M3.3 to M3.5 have added code.
+*Measured:* 138 of 1,860 call sites go through a thunk; 170 thunks.  The distribution does not follow subjects (for example
+`init_main` is in overlay 1).  After M3.5 `sys_inode` was moved by hand: a new proposal would also move the clists (`tty_subr`,
+used by interrupts) out of the base; it is still to be searched again.
 
 ## Depth of the return stack
 
@@ -72,18 +70,20 @@ and a recursion counts every function of the cycle once.
 
 | chain | entries at most |
 |---|---|
-| from `main`, `trapc`, `panic` | 24 |
-| from an interrupt (`hardclock`, console, `biodone`) on top | 22 |
-| sum | 46 of 64 |
+| from `main`, `trapc`, `panic` | 27 |
+| from an interrupt (`hardclock`, console, `biodone`) on top | 25 |
+| sum | 52 of 64 |
 
 This answers question 2 of `design.md`, section 8: interrupts are accepted at level 0 only and every handler runs with VIE off, so one
 interrupt comes on top of a system chain.  `trapc()` checks the top of the return stack and the pattern at the bottom of the kernel stack
-(`stkcheck()`, also in `swtch()`) and panics.  *Measured* up to the panic of M3.4 on the whole machine: 310 of 2,672 bytes of kernel stack,
-5 return stack entries.
+(`stkcheck()`, also in `swtch()`) and panics.  *Measured* on the whole machine with the programs of `tests/test_kernel_measure.py`: at most
+1,774 of 2,672 bytes of kernel stack (898 free) and 4 return stack entries; with the disk driver and its interrupts
+(`tests/test_md_root.py`) 1,908 bytes (764 free) and 5 entries.
 
 ## The handler
 
-`kov` and `kovret` are in `sys/z8001/mch_csv.s`; `_setjmp` and `_longjmp` in `mch_xxx.s` keep the top of the return stack in the label.
+`kov` and `kovret` are in `sys/z8001/mch_csv.s`; `_setjmp` (`mch_xxx.s`) and `resume`/`longjmp` (`mch_map.s`) keep the top of the return
+stack in the label.
 `u.u_kovsp` (new in `struct user`) points one past the newest entry; the start code sets it to `MM_KRETSTACK` (the creation of processes of M3.4 must
 do so too).  *Measured* on the board model (`tests/test_kernel_kov.py`): calls base, overlay 1, overlay 2, base and `setjmp` /
 `longjmp` across three overlays give the right results with a vectored interrupt before every instruction, whose handler calls into
@@ -149,13 +149,24 @@ and "no kernel"; counter-checks.  Not measured: the guest `make` of `z8001stand/
 random memory and mapper (3 seeds) and after a reset; 50 Hz within 1 percent, also with level 7 held again and again; console output and
 input; without a mapper the message.
 
-Not done in M3.3: `startup()` prints the version and the memory line and then calls the first function of M3.4 (the core and swap maps
-follow there); the loader table of `M8KBOOT` and the real time clock are not read; `boot()` can halt, not restart; `sc #255` goes through
-the full trap path to `choverlay()`, which is M3.4.
+### Root, swap and `/etc/init`
+
+`main()` calls `mdroot()` after `startup()`, opens the swap partition and mounts the root; only then does it print the memory
+lines.  The boot device of a disk start gives root `md4a`, swap `md4b`.  A kernel that was put into memory has boot device 0:
+root and swap stay the compiled `md0a` and `md0b`, a floppy has no partition b, and the start ends as PL500 does with
+`panic: swsiz`.
+
+`/etc/init` of PL500 goes to single user mode, because its argument (`00000`, from `icode`) does not begin with `-`, and runs
+`/bin/sh` on the console (*measured*: `tests/test_md_single.py`).  Multi user mode has not been tried.
+
+`sync()` of PL500 (`ufs_subr.c`) skips a file system in which no block or inode was allocated or freed since the last sync
+(`fs_fmod`): data appended within a block that the file already has stays in the buffer cache until something else allocates.
+Seen with the last status line of the tests; left as it is.
+
+Not done: the real time clock is not read; of the loader table of `M8KBOOT` only the units of the disks are used; `boot()` can
+halt, not restart.
 
 ## Stubs
 
-`design/stubs.txt` names every stub with the package that replaces it (M3.4, M5.3), the variables they fill, and the places of
-`sys/sys` that compile but do nothing useful before M3.4 (user addresses, mapping registers, the window of segment 5).
-`tests/test_stubs.py` keeps the list equal to `stubs.c` and checks that nothing of `design/pdp_functions.txt` marked keep or rewrite is
-lost.
+`design/stubs.txt` names every stub with the package that replaces it (M5.3).  `tests/test_stubs.py` keeps the list equal to
+`stubs.c` and checks that nothing of `design/pdp_functions.txt` marked keep or rewrite is lost.

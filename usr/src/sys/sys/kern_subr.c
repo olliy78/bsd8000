@@ -169,6 +169,18 @@ again:
 	return (c & 0377);
 }
 
+#ifdef z8001
+/* the user is in reach without mapping: z8001/mmu.c */
+uiofmove(cp, n, uio, iov)
+	caddr_t cp;
+	register int n;
+	struct uio *uio;
+	struct iovec *iov;
+{
+	return (fmove(iov->iov_base, cp, n, uio->uio_rw == UIO_READ,
+	    uio->uio_segflg == UIO_USERISPACE));
+}
+#else
 /*
  * Copy bytes to/from the kernel and the user.  Uiofmove assumes the kernel
  * area being copied to or from does not overlap segment 6 - the assembly
@@ -223,3 +235,4 @@ uiofmove(cp, n, uio, iov)
 	}
 	/*NOTREACHED*/
 }
+#endif

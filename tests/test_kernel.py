@@ -102,12 +102,13 @@ def test_the_thunks_and_ovcheck(built, tmp_path):
     for address, (overlay, function) in p.thunks.items():
         start = (end + 0xFFF) & ~0xFFF
         assert 1 <= overlay <= 3 and start <= function < start + len(built.obj.overlays[overlay - 1])
-    leaves, unknown = p.check(["csv", "cret", "kov", "setjmp", "longjmp"], allow=["csv", "kov", "longjmp"])
+    # longjmp is a jump to resume() (mch_map.s), which jumps through the pc of the label
+    leaves, unknown = p.check(["csv", "cret", "kov", "setjmp", "longjmp"], allow=["csv", "kov", "longjmp", "resume"])
     assert leaves == [] and unknown == []
 
 
 def test_counter_ovcheck_sees_a_way_into_an_overlay(built):
-    leaves, _ = ovcheck.Program(built.data).check(["sleep", "panic"], allow=["csv", "kov", "longjmp"])
+    leaves, _ = ovcheck.Program(built.data).check(["sleep", "panic"], allow=["csv", "kov", "longjmp", "resume"])
     assert any("overlay" in line for line in leaves)
 
 

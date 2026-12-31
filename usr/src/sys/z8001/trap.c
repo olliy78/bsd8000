@@ -26,6 +26,10 @@
 
 /* the fields of the fault word of the mapper (doc/design.md, section 4) */
 #define	FLT_WARN	0x2000		/* the page is a warning page */
+/* bits 11 and 12 are those of the page: valid and writable; bit 9 of the access: read */
+#define	FLT_REFUSED(f)	(((f) & 0x0800) == 0 || (((f) & 0x0200) == 0 && ((f) & 0x1000) == 0))
+/* a trap of an access that was done: to the warning page */
+#define	FLT_WARNONLY(f)	(((f) & FLT_WARN) && !FLT_REFUSED(f))
 
 /*
  * Both stacks of the u page are checked at the end of each trap and in swtch(): the return stack of
@@ -120,6 +124,12 @@ trap(ar0, kind, fault)
 			;
 	}
 	user = USERMODE(ar0[RPS]);
+	/*
+	 * An access of the kernel to the warning page of a stack is done; the
+	 * stack grows when the program itself comes there.
+	 */
+	if (kind == K_SEGT && !user && FLT_WARNONLY(fault))
+		return;
 	if (kind == K_SEGT && !user && u.u_nofault) {
 		ar0[PC] = (int)u.u_nofault;
 		return;
@@ -153,11 +163,15 @@ trap(ar0, kind, fault)
 
 	case K_SEGT:
 		/*
-		 * A warning page is the lower end of the stack: make it larger.
+		 * The warning page is the lowest of the stack: the access is done; put a
+		 * page below it.  At the limit the program goes on until it leaves the stack.
 		 */
-		if ((fault & FLT_WARN) && !(u.u_sigstk.ss_flags & SA_ONSTACK) &&
-		    grow((u_int)ar0[SP]))
+		if (FLT_WARNONLY(fault)) {
+			if (!(u.u_sigstk.ss_flags & SA_ONSTACK))
+				(void) grow(MIN((u_int)ar0[SP],
+				    (u_int)-ctob(u.u_ssize)));
 			goto out;
+		}
 		i = SIGSEGV;
 		break;
 
@@ -255,9 +269,9 @@ syscall(ar0)
 }
 
 /*
- * sc #255, the fast path: the overlay in r0 (0: none) is mapped, the one before comes back in r0.
- * Nothing else happens: no signals, no scheduler.  A program without overlays or a number it does
- * not have: SIGEMT.
+ * sc #255: the overlay in r0 (0: none) is mapped, the one before comes back in r0.  The fast path
+ * of mch_trap.s does this without coming here; here end the calls it refuses: a program without
+ * overlays or a number it does not have get SIGEMT.
  */
 emt(ar0)
 	register int *ar0;
@@ -265,7 +279,8 @@ emt(ar0)
 	register int n = ar0[R0];
 
 	u.u_ar0 = ar0;
-	if (u.u_ovdata.uo_ovbase == 0 || (u_int)n > NOVL) {
+	if (u.u_ovdata.uo_ovbase == 0 || (u_int)n > NOVL || (n &&
+	    u.u_ovdata.uo_ov_offst[n] == u.u_ovdata.uo_ov_offst[n - 1])) {
 		psignal(u.u_procp, SIGEMT);
 		u.u_fpsaved = 0;
 		userret(ar0, u.u_ru.ru_stime);
@@ -273,7 +288,7 @@ emt(ar0)
 	}
 	ar0[R0] = u.u_ovdata.uo_curov;
 	u.u_ovdata.uo_curov = n;
-	choverlay(n);
+	choverlay(RO);
 }
 
 /*

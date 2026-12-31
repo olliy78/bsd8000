@@ -9,7 +9,8 @@
 //   name=NAME  w=ADDR:VAL (data word)  b=ADDR:VAL  r=N:VAL (register)  text=ADDR:VAL (word of the base text)
 //   user=ADDR:VAL (word of the user page)  pc=SEG:OFF  fcw=VAL  stop=SEG:OFF  irq=ADDR (function that must be
 //   entered exactly once when an interrupt is raised)  level=ADDR (cpulvl, 0 at every interrupt)  out=ADDR (data
-//   word to report)  sweep=0|1
+//   word to report)  sweep=0|1  map=ENTRY:WORD (ENTRY = segment<<8 | instruction<<4 | page)
+//   pout=ADDR (physical word to report)
 // The scenario runs once without an interrupt and then, with sweep=1, once for each of its instructions with the
 // clock interrupt raised before that instruction.  Output: one line
 //   NAME end instructions runs wrong lost nested maxret [out values] "console"
@@ -58,6 +59,8 @@ struct Scenario {
     std::string name;
     std::vector<Pair> words, bytes, regs, texts, users;
     std::vector<uint16_t> outs;
+    std::vector<uint32_t> pouts;
+    std::vector<Pair> maps;
     Pair pc{0, 0}, stop{0, 0};
     uint16_t fcw = 0x4000, irq = 0, level = 0;
     bool sweep = false;
@@ -121,6 +124,8 @@ static State run(const Scenario &s, int at, int limit)
 {
     auto &u = em.u8001();
     load(s);
+    map();                                              // a scenario may have changed it
+    for (auto p : s.maps) entry((p.a >> 4) & 1, p.a >> 8, p.a & 15, p.b >> 8, p.b & 0xFF);
     u.setVI(false);
     for (int i = 0; i < 14; i++) u.Rg[i] = 0x1100 + i;
     u.R14[0] = 0; u.R14[1] = 0; u.R15[0] = 0xFF00; u.R15[1] = 0xFE00;
@@ -163,6 +168,7 @@ static State run(const Scenario &s, int at, int limit)
     r.values.push_back(u.R14[0]); r.values.push_back(u.R15[0]); r.values.push_back(u.R15[1]);
     r.values.push_back(u.pc); r.values.push_back(u.pcSeg); r.values.push_back(u.fcw & 0xF800);
     for (auto a : s.outs) r.values.push_back(w(phys(a)));
+    for (auto a : s.pouts) r.values.push_back(w(a));
     return r;
 }
 
@@ -209,6 +215,8 @@ int main(int argc, char **argv)
             else if (k == "irq") s.irq = pair(v).a;
             else if (k == "level") s.level = pair(v).a;
             else if (k == "out") s.outs.push_back(pair(v).a);
+            else if (k == "pout") s.pouts.push_back(pair(v).a);
+            else if (k == "map") s.maps.push_back(pair(v));
             else if (k == "sweep") s.sweep = v == "1";
         }
         load_text(s);

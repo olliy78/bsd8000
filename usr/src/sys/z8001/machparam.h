@@ -40,11 +40,12 @@ u_long	ntohl(), htonl();
 #define	CLSIZE		2
 #define	CLSIZELOG2	1
 
-#define	SSIZE	20			/* initial stack size (*64 bytes) */
-#define	SINCR	20			/* increment of stack (*64 bytes) */
+/* the stack ends at FFFF and is whole pages: exec and grow() round up */
+#define	SSIZE	64			/* initial stack size (*64 bytes) */
+#define	SINCR	64			/* increment of stack (*64 bytes) */
 
 /* machine dependent stuff for core files */
-#define	TXTRNDSIZ	8192L
+#define	TXTRNDSIZ	4096L		/* a page: ld -n rounds the text so */
 #define	stacktop(siz)	(0x10000L)
 #define	stackbas(siz)	(0x10000L-(siz))
 
@@ -57,9 +58,9 @@ u_long	ntohl(), htonl();
 /*
  * Some macros for units conversion
  */
-/* Core clicks (64 bytes) to segments and vice versa */
-#define	ctos(x)	(((x)+127)/128)
-#define	stoc(x)	((x)*128)
+/* Core clicks (64 bytes) to segments and vice versa: the unit of mapping is a page of 4 KB */
+#define	ctos(x)	(((x)+63)/64)
+#define	stoc(x)	((x)*64)
 
 /* Core clicks (64 bytes) to disk blocks */
 #define	ctod(x)	(((x)+7)>>3)

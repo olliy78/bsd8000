@@ -72,6 +72,17 @@ Data space of the kernel segments (`design/memory.json`):
 * **Copying:** pages through segments 3 and 4 with `ldir`; user data by segmented access to segment 1.  A bad address ends at `nofault`, which stands in the u page.
 * **Segment 2** belongs to the network and stays invalid without it.  Context 0 only.  All 512 entries are written before MAPEN, as memory and table are random after power-on.
 
+### Clicks and pages (added for M3.4)
+
+* **`coremap` only:** `malloc` rounds the size up to a page; `mfree` gives back from the first page boundary at or behind the address to the page
+  boundary at or behind the end.  So the tail that `expand` returns when a process shrinks and a whole piece are both freed exactly.  `swapmap` stays in its own units.
+* **Data:** the size stays in clicks.  The rest of the last page is reachable for the program; it is zero when the process gets the page.
+* **Stack:** it ends at FFFFH, so its size is always a whole number of pages: `exec` and `grow` round up, `SSIZE` and `SINCR` are one page.
+* **Windows:** a variable holds what each window shows; it is written before the mapper, so an interrupt between the writes restores the right state.
+  The normal state of `SEG5` is invalid: an access without mapping traps instead of reading something else.
+* **`resume`:** changes the u page and with it the stack in all four kernel segments, with interrupts off, from the base, without using the stack.
+  The mapper words of segment 1 are written by `sureg`, which `swtch` calls as in PL500.
+
 ### Start (added for M3.3)
 
 `M8KBOOT` loads one file of at most 60,288 bytes to physical address 0 (*doc*, `cpa.md` of MUTOS-plus); the kernel has about 122 KB.  So it loads a
@@ -99,7 +110,7 @@ boot program, as on the PDP-11, and the U880 side stays unchanged.  The boot pro
 * `u_uisa` and `u_uisd` stay as prototypes in clicks, sixteen pages each for text and data; `sureg()` makes the mapper words from them.
 * **Overflow:** the lowest words of the stack hold a pattern; `swtch()` and the end of each trap check it and panic.  Below the u page is an invalid page.
 * **Depth:** MUTOS-plus uses 332 bytes at most (*doc*).  2.11BSD goes deeper (`namei`, `sysctl`); measured in M3 with a filled stack.
-  If fewer than 256 bytes stay free, page E becomes part of the u area (8 KB per process).
+  If fewer than 256 bytes stay free, page E becomes part of the u area (8 KB per process).  *Measured* (M3.4, the programs of `tests/test_kernel_measure.py`): 898 bytes stay free.
 * `KScall` of the network shares this stack; its 3,072 bytes (`net_supervisor.md`) need the second page.  That is decided with the network.
 
 ## 6. Interfaces (M2.4)

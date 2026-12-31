@@ -76,6 +76,9 @@ statfs1(mp, sbp)
 	sfsp->f_ffree = fs->fs_tinode;
 
 	mapseg5(mp->m_extern, XMOUNTDESC);
+#ifdef z8001
+	xmp = XMOUNT(mp);		/* several share a page */
+#endif
 	bcopy(xmp->xm_mnton, sfsp->f_mntonname, MNAMELEN);
 	bcopy(xmp->xm_mntfrom, sfsp->f_mntfromname, MNAMELEN);
 	normalseg5();

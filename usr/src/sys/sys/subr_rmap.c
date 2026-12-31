@@ -44,6 +44,17 @@
  *
  * Algorithm is first-fit.
  */
+#ifdef z8001
+/*
+ * BSD 8000: memory is mapped in pages of 4 KB (64 clicks), so coremap gives whole pages only:
+ * malloc() rounds the size up, and clears what is behind the size asked for (no process sees what
+ * another left there).  mfree() gives back from the first page at or behind the address to the page
+ * boundary behind the end: the tail of a shrinking process and a whole piece are both freed exactly.
+ * swapmap stays in its own units.
+ */
+#define	PAGES(n)	(((n) + 63) & ~63)
+#endif
+
 memaddr
 malloc(mp, size)
 	struct map *mp;
@@ -52,9 +63,16 @@ malloc(mp, size)
 	register struct mapent *bp, *ep;
 	memaddr addr;
 	int retry;
+#ifdef z8001
+	register size_t asked = size;
+#endif
 
 	if (!size)
 		panic("malloc(0)");
+#ifdef z8001
+	if (mp == coremap)
+		size = PAGES(size);
+#endif
 	/*
 	 * Search for a piece of the resource map which has enough
 	 * free space to accomodate the request.
@@ -79,6 +97,10 @@ again:
 #ifdef UCB_METER
 			if (mp == coremap)
 				freemem -= size;
+#endif
+#ifdef z8001
+			if (mp == coremap)
+				clear(addr + asked, size - asked);
 #endif
 			return(addr);
 		}
@@ -111,6 +133,14 @@ mfree(mp, size, addr)
 
 	if (!size)
 		return;
+#ifdef z8001
+	if (mp == coremap) {
+		size = PAGES(addr + size) - PAGES(addr);
+		addr = PAGES(addr);
+		if (!size)
+			return;
+	}
+#endif
 	/* the address must not be 0, or the protocol has broken down. */
 	if (!addr)
 		panic("mfree(0)");
@@ -209,6 +239,13 @@ malloc3(mp, d_size, s_size, u_size, a)
 	int found, retry;
 
 	sizes[0] = d_size; sizes[1] = s_size; sizes[2] = u_size;
+#ifdef z8001
+	if (mp == coremap) {
+		sizes[0] = PAGES(d_size);
+		sizes[1] = PAGES(s_size);
+		sizes[2] = PAGES(u_size);
+	}
+#endif
 	retry = 0;
 again:
 	/*
@@ -255,7 +292,14 @@ resolve:
 
 #ifdef UCB_METER
 	if (mp == coremap)
-		freemem -= d_size + s_size + u_size;
+		freemem -= sizes[0] + sizes[1] + sizes[2];
+#endif
+#ifdef z8001
+	if (mp == coremap) {
+		clear(a[0] + d_size, sizes[0] - d_size);
+		clear(a[1] + s_size, sizes[1] - s_size);
+		clear(a[2] + u_size, sizes[2] - u_size);
+	}
 #endif
 
 	/* remove any entries of size 0; addr of 0 terminates */

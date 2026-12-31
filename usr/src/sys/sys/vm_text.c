@@ -256,6 +256,10 @@ xexpand(xp)
 	if ((xp->x_caddr = malloc(coremap, xp->x_size)) != NULL) {
 		if ((xp->x_flag & XLOAD) == 0)
 			swap(xp->x_daddr, xp->x_caddr, xp->x_size, B_READ);
+#ifdef z8001
+		else		/* to be read from the file: nothing of others */
+			clear(xp->x_caddr, xp->x_size);
+#endif
 		xp->x_ccount++;
 		XUNLOCK(xp);
 		return;
